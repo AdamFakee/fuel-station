@@ -2,7 +2,7 @@
 
 Máy trạng thái một cột bơm: khóa, mở, chờ bóp cò, bơm, khóa lại. Luôn ưu tiên khóa.
 
-**Tầng:** Lõi thuần (domain)  ·  **Thư mục:** `crates/domain/pump-fsm`
+**Tầng:** Lõi thuần (domain) · **Thư mục:** `crates/domain/pump-fsm`
 
 ## Input
 
@@ -33,15 +33,15 @@ Máy trạng thái một cột bơm: khóa, mở, chờ bóp cò, bơm, khóa l�
 
 Đã có chỗ trong `src/tests.rs`, đánh dấu `#[ignore]`. Viết xong thì bỏ `ignore`.
 
-- [ ] `normal_flow_locked_to_pumping_to_locked`: đường chuẩn: mở khóa, bóp cò, bơm xong, khóa lại
-- [ ] `unlock_sends_remote_on_then_allow_then_set_limit_in_order`: 0x01 ON, 0x02 ON, 0x03: đúng thứ tự
-- [ ] `reminds_once_after_idle_prompt_without_trigger`: 20 s chưa bóp cò thì nhắc một lần
-- [ ] `locks_and_records_timed_out_when_ready_timeout_elapses`: 60 s thì khóa và ghi timed_out
-- [ ] `reverts_with_allow_off_when_set_limit_rejected`: 0x03 bị từ chối thì hoàn nguyên 0x02 OFF
-- [ ] `locks_after_every_result_including_failures`: khóa sau mọi kết quả
-- [ ] `takes_back_control_and_alerts_when_pumping_while_locked`: bơm ngoài hệ thống: giành lại quyền, khóa, cảnh báo
-- [ ] `enters_faulted_when_lock_fails_and_waits_for_retry`: khóa không được thì FAULTED, chờ Retry
-- [ ] `locks_on_startup_before_accepting_work`: khởi động: khóa trước
+- [x] `normal_flow_locked_to_pumping_to_locked`: đường chuẩn: mở khóa, bóp cò, bơm xong, khóa lại
+- [x] `unlock_sends_remote_on_then_allow_then_set_limit_in_order`: 0x01 ON, 0x02 ON, 0x03: đúng thứ tự
+- [x] `reminds_once_after_idle_prompt_without_trigger`: 20 s chưa bóp cò thì nhắc một lần
+- [x] `locks_and_records_timed_out_when_ready_timeout_elapses`: 60 s thì khóa và ghi timed_out
+- [x] `reverts_with_allow_off_when_set_limit_rejected`: 0x03 bị từ chối thì hoàn nguyên 0x02 OFF
+- [x] `locks_after_every_result_including_failures`: khóa sau mọi kết quả
+- [x] `takes_back_control_and_alerts_when_pumping_while_locked`: bơm ngoài hệ thống: giành lại quyền, khóa, cảnh báo
+- [x] `enters_faulted_when_lock_fails_and_waits_for_retry`: khóa không được thì FAULTED, chờ Retry
+- [x] `locks_on_startup_before_accepting_work`: khởi động: khóa trước
 
 ## Ghi chú
 
