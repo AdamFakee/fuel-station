@@ -1,67 +1,50 @@
 # Fuel Station: hệ thống quản lý cấp phát nhiên liệu tại trạm
 
-Service Rust chạy trên **Mini Server** (không màn hình) ở trạm xăng: nhận định danh xe + tài xế, kiểm tra,
-mở khoá đúng một lượt đổ trên cột bơm (bộ số Montech qua RS-485), theo dõi lượng đã bơm, ghi nhận giao
-dịch rồi khoá lại. Chạy được khi mất Internet, có mạng thì đồng bộ lên đám mây.
+Service Rust chạy trên **Mini Server** (không màn hình) ở trạm xăng: nhận định danh xe + tài xế, đối chiếu với dữ liệu cục bộ,
+mở khoá đúng một lượt đổ trên cột bơm (bộ số Montech qua RS-485), theo dõi lượng đã bơm, ghi nhận giao dịch rồi khoá lại.
+Chạy được khi mất Internet; có mạng thì đồng bộ danh mục từ cloud về và đẩy giao dịch lên.
 
-> Repo này vừa là **dự án**, vừa là **nơi học Rust** theo đúng những gì dự án cần. Bắt đầu ở
-> [`docs/00-learning-path.md`](docs/00-learning-path.md).
+> Repo này vừa là **dự án**, vừa là **nơi học Rust**. Phần học ở `lessons/` và `sandbox/`, không bị luật của dự án.
+
+**Trạng thái:** đã dựng **khung** (cấu trúc, ranh giới, lint, chỗ test). Phần nền tảng (`station-core`: lỗi, `Result`, đơn vị,
+định danh) đã có code và test làm mẫu. Phần còn lại là khung rỗng kèm danh sách test cần viết, để bạn tự triển khai.
 
 ## Bắt đầu nhanh
 
 ```powershell
-cargo test --workspace                          # chạy toàn bộ test (phải xanh)
-cargo run -p edge-service                       # demo một lượt đổ trên bộ giả lập
-cargo run -p lessons --example l00_hello        # chạy bài học đầu tiên
-.\scripts\check.ps1                             # fmt + clippy + test trước khi commit
+.\scripts\check.ps1                       # ranh giới crate + fmt + clippy + test (làm trước mỗi lần commit)
+cargo test -p station-core                # 12 test mẫu đang chạy
+cargo test -p pump-fsm -- --ignored --list  # xem các test còn phải viết của một crate
+cargo run -p lessons --example l00_hello  # học Rust
 ```
 
-Cần Rust stable (`rustup update stable`). `rust-toolchain.toml` đã ghim sẵn.
+Cần Rust stable (`rustup update stable`); `rust-toolchain.toml` đã ghim.
 
 ## Bản đồ thư mục
 
 | Thư mục | Nội dung |
 |---|---|
-| [`lessons/`](lessons/README.md) | 12 bài học Rust chạy được, từ `println!` đến FSM và byte khung RS-485 |
-| [`sandbox/`](sandbox/README.md) | **Chỗ nháp của bạn**: code thử tự do + 7 bộ bài tập có test + đáp án (không bị `check.ps1` kiểm tra) |
-| [`crates/montech-codec`](crates/montech-codec/src/lib.rs) | Mã hoá / giải mã khung Montech (logic thuần, có test từ ví dụ trong tài liệu hãng) |
-| [`crates/pump-fsm`](crates/pump-fsm/src/lib.rs) | State machine một cột bơm (logic thuần) |
-| [`crates/montech-sim`](crates/montech-sim/src/lib.rs) | Bộ số giả lập để phát triển và test khi chưa có cột bơm |
-| [`crates/edge-service`](crates/edge-service/src) | Service: transport → link → controller (nối codec + FSM) |
-| [`docs/`](docs) | Tài liệu: lộ trình, lý thuyết Rust, giao thức, kiến trúc, phần mềm test của hãng, cấu trúc dự án |
-| [`deploy/`](deploy/README.md) | Bố trí thư mục, systemd, cấu hình mẫu, checklist nghiệm thu |
-| `scripts/` | `check.ps1` |
-| [`tools/console`](tools/console/README.md) | Web console (Python): thêm tài xế/xe/thẻ/ảnh lên máy chấm công, nghe event thật, điều khiển bộ số, ghi giao dịch. Có test với máy chấm công giả |
+| [`crates/`](crates/README.md) | **Mã dự án**, 5 tầng: `domain` (lõi thuần), `ports` (trait), `adapters` (thiết bị thật), `testing` (bản giả), `app` (nối mọi thứ). Mỗi thư mục có README: Input, Output, Không làm |
+| [`docs/`](docs) | Tài liệu. Bắt đầu ở `docs/architecture.html` (hoạt ảnh các luồng) |
+| [`scripts/`](scripts) | `check.ps1`, `check-deps.ps1` (ranh giới crate), `deps-rules.json` |
+| [`lessons/`](lessons/README.md) | 12 bài học Rust chạy được |
+| [`sandbox/`](sandbox/README.md) | Chỗ nháp và bài tập |
+| [`deploy/`](deploy/README.md) | Đưa lên mini server (chưa làm) |
 
 ## Đọc theo thứ tự nào
 
-1. [`docs/00-learning-path.md`](docs/00-learning-path.md): lộ trình và tiêu chí hoàn thành từng giai đoạn
-2. [`docs/01-rust-theory.md`](docs/01-rust-theory.md): cú pháp và khái niệm chính (tra cứu song song với bài học)
-3. [`lessons/README.md`](lessons/README.md): học từng bài
-4. [`docs/04-architecture.md`](docs/04-architecture.md): hệ thống hoạt động thế nào
-5. [`docs/02-montech-protocol.md`](docs/02-montech-protocol.md): giao thức (đã đối chiếu 17 khung thật)
-6. [`docs/06-montech-test-tool.md`](docs/06-montech-test-tool.md): phần mềm test của hãng làm gì, và `edge-service` còn thiếu gì so với nó
-7. [`docs/05-project-structure.md`](docs/05-project-structure.md): quy ước và quy trình làm việc
-
-## Trạng thái
-
-| Hạng mục | Trạng thái |
-|---|---|
-| Codec Montech + test từ ví dụ hãng | ✅ xong |
-| FSM một cột bơm + test | ✅ xong |
-| Bộ giả lập bộ số | ✅ xong (hành vi chưa có trong tài liệu là **giả định**) |
-| Controller + demo + test tích hợp | ✅ xong |
-| Transport cổng serial thật | ⏳ chờ tài liệu và thiết bị |
-| SQLite, hàng đợi đồng bộ cloud | ⏳ chưa làm |
-| API cục bộ, nhận sự kiện định danh | ⏳ chờ chọn thiết bị định danh |
-| Nhiều cột bơm, cấu hình từ file, log | ⏳ chưa làm |
-| Chạy như service trên Mini Server | ⏳ khung có trong `deploy/` |
+1. [`crates/README.md`](crates/README.md): các tầng và ai được phụ thuộc ai
+2. [`docs/architecture.html`](docs/architecture.html): mở bằng trình duyệt, xem các module giao tiếp thế nào (8 luồng, có hoạt ảnh)
+3. [`docs/05-project-structure.md`](docs/05-project-structure.md): cây thư mục, quy trình làm việc, **câu hỏi thiết kế đang mở**
+4. [`docs/08-conventions.md`](docs/08-conventions.md): quy ước code và lint
+5. [`docs/09-testing.md`](docs/09-testing.md): quy tắc unit test
+6. [`docs/07-local-data.md`](docs/07-local-data.md): dữ liệu cục bộ, outbox, auth log, đồng bộ
+7. [`docs/02-montech-protocol.md`](docs/02-montech-protocol.md) và [`docs/isapi/`](docs/isapi): giao thức bộ số và tài liệu ISAPI của máy chấm công
+8. Học Rust: [`docs/00-learning-path.md`](docs/00-learning-path.md), [`docs/01-rust-theory.md`](docs/01-rust-theory.md), [`lessons/README.md`](lessons/README.md)
 
 ## Cảnh báo quan trọng
 
-- Hành vi bộ số khi **mất điện** và **mất liên lạc** chưa có trong tài liệu hãng; hiện là giả định trong
-  `montech-sim`. Dữ liệu thật cho thấy trụ **vẫn cho bơm sau khi một lần kết thúc** (lít cài đặt về
-  50 000 000 ml), nên luôn khoá sau mỗi lần bơm (xem [`docs/02`](docs/02-montech-protocol.md) mục 7.3 và
-  [`docs/04`](docs/04-architecture.md) mục 6).
-- Thiết bị đặt trong cột bơm là vùng dễ cháy nổ và phép đo là **phương tiện đo lường**: cần chứng nhận
-  chống cháy nổ và kiểm định theo quy định. Phần mềm này không thay thế các yêu cầu đó.
+- Dữ liệu thật cho thấy trụ **vẫn cho bơm sau khi một lần kết thúc** (lít cài đặt về 50 000 000 ml), nên luôn khoá sau mỗi lần bơm
+  (xem [`docs/02`](docs/02-montech-protocol.md) mục 7.3).
+- Thiết bị đặt trong cột bơm là vùng dễ cháy nổ và phép đo là **phương tiện đo lường**: cần chứng nhận chống cháy nổ và kiểm định theo
+  quy định. Phần mềm này không thay thế các yêu cầu đó.

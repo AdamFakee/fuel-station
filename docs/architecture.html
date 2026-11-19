@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kiến trúc đích: các module giao tiếp thế nào</title>
+<style>
+:root{
+  --bg:#f5f7fa;--card:#fff;--ink:#17202b;--mut:#5b6877;--line:#d6dee8;--chip:#eef2f7;
+  --dev-bg:#f0f2f5;--dev-st:#8794a4;
+  --adp-bg:#fff3de;--adp-st:#d58a1f;
+  --prt-bg:#efe9fc;--prt-st:#7a59d4;
+  --app-bg:#dcf4ef;--app-st:#0f9d8a;
+  --dom-bg:#e4f3e0;--dom-st:#46993a;
+  --in:#0f9d8a;--out:#e07b00;--io:#5f7088;--bad:#d64545;--ok:#2f9e44;--accent:#2f6fdd;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0f141a;--card:#171f29;--ink:#e6ebf1;--mut:#9aa8b8;--line:#2a3644;--chip:#202b37;
+    --dev-bg:#1f2933;--dev-st:#6f7f92;
+    --adp-bg:#3a2d17;--adp-st:#d9953a;
+    --prt-bg:#2a2347;--prt-st:#9b7df0;
+    --app-bg:#12372f;--app-st:#2cc3ac;
+    --dom-bg:#1d3319;--dom-st:#6bbd5b;
+    --in:#2cc3ac;--out:#f0a040;--io:#8d9db3;--bad:#ef6a6a;--ok:#5bc470;--accent:#6aa0ff;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:25px;margin:0 0 4px;line-height:1.25}
+h2{font-size:19px;margin:30px 0 8px}
+p{margin:6px 0}
+.lead{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 10px}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer}
+.tab[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.stage{padding:4px;margin-top:2px;position:relative}
+.node{cursor:pointer}
+.node:hover rect.box{stroke-width:3.5}
+.node.sel rect.box{stroke-width:4.5;stroke:var(--accent)!important;stroke-dasharray:none}
+.edge.conn{stroke:var(--accent);stroke-width:3}
+.bul{pointer-events:none}
+#pop{position:absolute;z-index:10;width:min(350px,46%);overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:12px 14px 12px;font-size:13.5px;line-height:1.5}
+#pop[hidden]{display:none}
+#pop h4{margin:0 0 2px;font-size:16px;padding-right:26px}
+#pop .ptag{display:inline-block;font-size:11.5px;font-weight:700;color:#fff;padding:1px 9px;border-radius:999px;margin-bottom:6px}
+#pop .pl{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin:9px 0 2px}
+#pop .pl.i{color:var(--in)}#pop .pl.o{color:var(--out)}#pop .pl.n{color:var(--mut)}
+#pop ul{margin:0;padding-left:18px}#pop li{margin:1px 0}
+#pop p{margin:0}
+#pop .x{position:absolute;top:8px;right:8px;border:0;background:var(--chip);color:var(--ink);width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:14px;line-height:1}
+#pop .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+#pop .chip{font-size:12px;background:var(--chip);border-radius:999px;padding:1px 9px;cursor:pointer;border:1px solid transparent}
+#pop .chip:hover{border-color:var(--accent)}
+.stage svg{display:block;width:100%;height:auto}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+select.btn{padding:7px 8px}
+.prog{flex:1;min-width:120px;height:6px;border-radius:999px;background:var(--chip);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.cap{margin-top:10px;border-left:5px solid var(--io);min-height:132px}
+.autobar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin-top:8px}
+.autobar i{width:9px;height:9px;border-radius:50%;background:var(--mut)}
+.autobar.on i{background:var(--ok);animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+.cap .tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;color:#fff;margin-bottom:4px}
+.cap h3{margin:0 0 2px;font-size:17px}
+.cap p{margin:2px 0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin:10px 0 0}
+.legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+ol.steps li{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:14px;border:1px solid transparent}
+ol.steps li:hover{background:var(--chip)}
+ol.steps li.on{background:var(--chip);border-color:var(--accent)}
+ol.steps li.done{color:var(--mut)}
+ol.steps b{min-width:22px;color:var(--mut);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.grid .card h3{margin:0 0 4px;font-size:16px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:13px}
+.tw{overflow-x:auto}
+code{background:var(--chip);border-radius:5px;padding:1px 5px;font:13px ui-monospace,Consolas,monospace}
+.rules{margin:6px 0 0;padding-left:20px}
+.rules li{margin:3px 0}
+.bad{color:var(--bad);font-weight:600}.ok{color:var(--ok);font-weight:600}
+/* SVG */
+svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--ink)}
+.col{font-size:12.5px;fill:var(--mut);font-weight:700;letter-spacing:.03em}
+.node rect.box{stroke-width:2;transition:filter .25s,stroke-width .25s}
+.node.hot rect.box{stroke-width:4;filter:drop-shadow(0 0 7px var(--hotc,var(--accent)))}
+.nl{font-size:15px;font-weight:650}.ns{font-size:12px;fill:var(--mut)}
+.t-dev rect.box{fill:var(--dev-bg);stroke:var(--dev-st);stroke-dasharray:6 4}
+.t-adapter rect.box{fill:var(--adp-bg);stroke:var(--adp-st)}
+.t-port rect.box{fill:var(--prt-bg);stroke:var(--prt-st)}
+.t-app rect.box{fill:var(--app-bg);stroke:var(--app-st)}
+.t-domain rect.box{fill:var(--dom-bg);stroke:var(--dom-st)}
+.t-thin rect.box{stroke-dasharray:2 4}
+.edge{stroke:var(--line);stroke-width:2;fill:none;transition:stroke .2s,stroke-width .2s}
+.edge.on{stroke-width:4}
+.badge rect{rx:7;ry:7}
+.badge text{font-size:12.5px;font-weight:700;fill:#fff;text-anchor:middle}
+.blabel{font-size:11px;fill:var(--mut)}
+.pk circle{stroke:#fff;stroke-width:2}
+.pk .lb rect{fill:var(--card);stroke-width:2;rx:8;ry:8}
+.pk .lb text{font-size:13.5px;font-weight:600;text-anchor:middle}
+.bul{font-size:12.5px;fill:var(--mut);text-anchor:middle}
+.dep.ok{stroke:var(--ok)}.dep.no{stroke:var(--bad);stroke-dasharray:7 5}
+.xmark{font-size:22px;font-weight:800;fill:var(--bad);text-anchor:middle}
+.dlabel{font-size:11.5px;font-weight:700;text-anchor:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Kiến trúc đích: các module giao tiếp thế nào</h1>
+  <p class="lead">Sơ đồ tự chạy các luồng giao tiếp. Mỗi hạt sáng là một thông điệp đi qua các module. <b>Bấm vào một module</b> để xem nó làm gì, nhận input gì, trả output gì. Tab cuối cho thấy <b>ai được phép gọi ai</b>.</p>
+
+  <div class="tabs" id="tabs" role="tablist"></div>
+
+  <div class="card">
+    <div class="stage"><svg id="svg" viewBox="0 0 1180 640" role="img" aria-label="Sơ đồ các module và thông điệp giữa chúng"></svg><div id="pop" hidden></div></div>
+    <div class="ctrl" id="ctrl">
+      <button class="btn primary" id="bPlay">▶ Chạy</button>
+      <button class="btn" id="bPrev">◀ Bước trước</button>
+      <button class="btn" id="bNext">Bước sau ▶</button>
+      <button class="btn" id="bReset">↺ Đặt lại</button>
+      <button class="btn" id="bAuto" title="Tự chạy lần lượt tất cả các luồng, lặp lại mãi">⟳ Tự chạy: Bật</button>
+      <select class="btn" id="bSpeed" aria-label="Tốc độ"><option value="0.6">Chậm</option><option value="1" selected>Vừa</option><option value="1.8">Nhanh</option></select>
+      <div class="prog" aria-hidden="true"><i id="prog"></i></div>
+      <span id="count" style="font-size:13px;color:var(--mut)"></span>
+    </div>
+    <div class="autobar on" id="autobar"><i></i><span id="autoTxt">Đang tự chạy lần lượt các luồng. Bấm bất kỳ nút, tab hoặc bước nào để tự điều khiển.</span></div>
+    <div class="legend">
+      <span style="--c:var(--in)">Event: thông tin đi vào lõi</span>
+      <span style="--c:var(--out)">Effect: lõi yêu cầu làm gì đó</span>
+      <span style="--c:var(--io)">Giao tiếp thật với thiết bị</span>
+    </div>
+  </div>
+
+  <div class="card cap" id="cap"><span class="tag" id="capTag" style="background:var(--io)">Sẵn sàng</span><h3 id="capT">Bấm ▶ Chạy để bắt đầu</h3><p id="capP">Sơ đồ chia thành 5 cột: thiết bị ngoài → adapter → port → main → lõi thuần. Thông điệp luôn đi theo các đường nối, không có đường tắt.</p></div>
+
+  <div class="card" style="margin-top:12px"><ol class="steps" id="steps"></ol></div>
+
+  <h2>Đây là kiến trúc gì</h2>
+  <div class="card">
+    <p><b>Hexagonal Architecture</b>, còn gọi là <b>Ports and Adapters</b> (Alistair Cockburn). Lõi nghiệp vụ nằm giữa, nói chuyện với thế giới ngoài qua <b>port</b> (trait). Mỗi thiết bị hoặc dịch vụ thật là một <b>adapter</b> cài port đó. Phần lõi thiết kế theo kiểu <b>Functional Core, Imperative Shell</b>: FSM và luật là hàm thuần, chỉ <code>edge-service</code> làm I/O.</p>
+    <div class="tw" style="margin-top:8px"><table>
+      <tr><th>Mẫu</th><th>Thể hiện ở đâu trong thiết kế này</th></tr>
+      <tr><td>Hexagonal / Ports and Adapters</td><td>lõi ở giữa, port là trait, adapter cài port (<code>IdentitySource</code>, <code>PumpDriver</code>, <code>Directory</code>...)</td></tr>
+      <tr><td>Clean Architecture / Onion</td><td>cùng tư tưởng: phụ thuộc chỉ trỏ vào trong, lõi không biết I/O</td></tr>
+      <tr><td>Dependency Inversion (chữ D trong SOLID)</td><td>lõi phụ thuộc vào trait (trừu tượng), adapter cũng phụ thuộc vào trait, không có chiều ngược lại</td></tr>
+      <tr><td>Functional Core, Imperative Shell</td><td><code>pairing-fsm</code>, <code>pump-fsm</code>, <code>access-policy</code> là hàm thuần; <code>edge-service</code> là lớp vỏ làm I/O</td></tr>
+      <tr><td>Composition Root</td><td><code>edge-service</code> là nơi duy nhất nối adapter vào port</td></tr>
+      <tr><td>Event / Effect</td><td>lõi nhận <code>Event</code>, trả <code>Effect</code>; main thực thi Effect</td></tr>
+      <tr><td>State Machine (FSM)</td><td>mỗi quy trình nghiệp vụ là một FSM thuần</td></tr>
+    </table></div>
+    <p class="small" style="margin-top:10px"><b>Không phải:</b> microservices (tất cả chạy trong một chương trình, chỉ chia ranh giới bằng crate); kiến trúc nhiều tầng kiểu MVC (ở đó tầng trên gọi tầng dưới nên logic hay dính DB, còn ở đây lõi không biết DB); DDD đầy đủ (chưa mô hình theo aggregate hay bounded context).</p>
+    <p class="small"><b>Từ khóa để tìm đọc thêm:</b> "Hexagonal Architecture Cockburn", "Ports and Adapters", "Functional Core, Imperative Shell" (Gary Bernhardt), "Dependency Inversion Principle", "Clean Architecture Robert C. Martin".</p>
+  </div>
+
+  <h2>Port là gì, Directory khác access-policy thế nào</h2>
+  <div class="card">
+    <p><b>Port là một abstraction</b>, trong Rust là một <code>trait</code>: nói "cần làm được những việc gì", không nói "làm thế nào". Giống ổ cắm điện: port là hình dạng ổ cắm, adapter là thiết bị cắm vào (quạt, sạc, đèn). Lõi chỉ biết ổ cắm.</p>
+    <pre style="background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;font:12.5px/1.6 ui-monospace,Consolas,monospace;margin:8px 0">// Port: chỉ khai báo "làm gì"
+trait PumpDriver {
+    fn send(&amp;mut self, cmd: Command) -&gt; Result&lt;Reply, DriverError&gt;;
+    fn read(&amp;mut self) -&gt; Result&lt;Status, DriverError&gt;;
+}
+struct MontechSerial { /* cổng COM, serial... */ }   // adapter thật
+struct SimPump { /* trạng thái giả */ }              // adapter giả để test
+impl PumpDriver for MontechSerial { /* gửi byte thật */ }
+impl PumpDriver for SimPump { /* trả lời theo kịch bản */ }
+fn run(driver: &amp;mut impl PumpDriver) { /* lõi chạy với cả hai */ }</pre>
+    <p><b>Khi nào đáng dùng port:</b> có từ hai cách cài đặt trở lên (thật và giả), hoặc thiết bị có khả năng đổi. Chi phí là thêm một lớp gián tiếp. Thứ chắc chắn chỉ có một cách và không cần giả để test thì có thể bỏ port.</p>
+    <p style="margin-top:10px"><b>Directory và access-policy là hai việc riêng:</b></p>
+    <div class="tw"><table>
+      <tr><th></th><th><code>Directory</code> (port)</th><th><code>access-policy</code> (lõi thuần)</th></tr>
+      <tr><td>Làm gì</td><td>tra mã số này là ai trong dữ liệu của ta (kể cả vai trò tài xế hay xe)</td><td>quyết định có cho qua không</td></tr>
+      <tr><td>Input</td><td><code>Credential { Face hoặc Card, mã số }</code></td><td><code>Person</code> và thời điểm hiện tại</td></tr>
+      <tr><td>Output</td><td><code>Person { kind, còn hiệu lực, hạn dùng }</code> hoặc <code>Unknown</code></td><td><code>Accept</code> hoặc <code>Reject(lý do)</code></td></tr>
+      <tr><td>I/O</td><td>có, đọc SQLite</td><td>không, hàm thuần</td></tr>
+    </table></div>
+    <p class="small" style="margin-top:8px">Trình tự: <code>Credential</code> → <code>Directory.resolve</code> (là ai) → <code>access-policy.check</code> (có được không) → <code>pairing-fsm</code> (đủ cặp chưa). Tách hai việc để test luật không cần cơ sở dữ liệu, và đổi nơi lưu dữ liệu không đụng luật.</p>
+  </div>
+
+  <h2>Bốn loại module, mỗi loại một việc</h2>
+  <div class="grid">
+    <div class="card"><h3 style="color:var(--dom-st)">Lõi thuần (domain)</h3><p><code>pairing-fsm</code>, <code>pump-fsm</code>, <code>station-core</code>. Chỉ là hàm <code>(state, event) → (state mới, các effect)</code>. Không serial, không HTTP, không đồng hồ. Test bằng <code>cargo test</code> trong vài mili giây.</p></div>
+    <div class="card"><h3 style="color:var(--prt-st)">Port (trait)</h3><p><code>IdentitySource</code>, <code>PumpDriver</code>, <code>Announcer</code>, <code>SalesStore</code>, <code>Clock</code>. Chỉ là hợp đồng: "cần gì, trả gì". Lõi và main chỉ biết port, không biết ai cài đặt nó.</p></div>
+    <div class="card"><h3 style="color:var(--adp-st)">Adapter</h3><p>Nói chuyện với thiết bị thật và cài đặt port. Mọi quirk nằm ở đây: Digest của Hikvision, echo USB-RS485, phiên TwoWayAudio. Adapter <b>không gọi nhau</b>.</p></div>
+    <div class="card"><h3 style="color:var(--app-st)">Application (main)</h3><p><code>edge-service</code> là nơi duy nhất biết tất cả: đọc config, nối adapter vào port, chạy một task cho mỗi cột bơm, chuyển Event vào FSM và thực thi Effect ra.</p></div>
+  </div>
+
+  <h2>Port nào, adapter thật nào, bản giả để test là gì</h2>
+  <div class="card tw"><table>
+    <tr><th>Port</th><th>Việc đảm nhận</th><th>Adapter thật</th><th>Bản giả để test</th></tr>
+    <tr><td><code>IdentitySource</code></td><td>đưa <code>Credential</code> (mặt, thẻ) vào hệ thống</td><td><code>adapter-hikvision</code></td><td><code>FakeIdentitySource</code> (bắn chuỗi credential định sẵn)</td></tr>
+    <tr><td><code>PumpDriver</code></td><td>gửi lệnh, đọc trạng thái bộ số</td><td><code>adapter-montech-serial</code></td><td><code>montech-sim</code></td></tr>
+    <tr><td><code>Directory</code></td><td>đối chiếu credential với dữ liệu cục bộ: là ai, loại gì, còn hiệu lực không</td><td><code>adapter-sqlite</code> (chỉ đọc)</td><td><code>InMemoryDirectory</code></td></tr>
+    <tr><td><code>MasterDataSource</code></td><td>kéo thay đổi danh mục tài xế, xe từ cloud kể từ một cursor</td><td><code>adapter-cloud-http</code></td><td><code>FakeMasterData</code></td></tr>
+    <tr><td><code>PartyRepo</code></td><td>ghi danh mục cục bộ: áp thay đổi, dời cursor, đánh dấu đã đồng bộ (khác <code>Directory</code> chỉ đọc)</td><td><code>adapter-sqlite</code></td><td><code>InMemoryRepo</code></td></tr>
+    <tr><td><code>TerminalAdmin</code></td><td>thêm, sửa, xóa người, thẻ, ảnh mặt trên máy chấm công (chiều quản trị, khác <code>IdentitySource</code> là chiều nhận event)</td><td><code>adapter-hikvision</code></td><td><code>FakeTerminalAdmin</code></td></tr>
+    <tr><td><code>Announcer</code></td><td>phát thông báo cho tài xế</td><td><code>adapter-hikvision</code> (TwoWayAudio)</td><td><code>RecordingAnnouncer</code> (ghi lại đã được gọi gì)</td></tr>
+    <tr><td><code>SalesStore</code></td><td>lưu giao dịch</td><td><code>adapter-sqlite</code></td><td><code>InMemoryStore</code></td></tr>
+    <tr><td><code>Clock</code></td><td>cho biết bây giờ là mấy giờ</td><td><code>SystemClock</code></td><td><code>ManualClock</code> (tua tay, test mốc 20 s, 60 s tức thì)</td></tr>
+  </table></div>
+
+  <h2>Muốn đổi hoặc thêm, chỉ động vào đâu</h2>
+  <div class="card tw"><table>
+    <tr><th>Việc cần làm</th><th>Chỉ cần</th><th>Không phải sửa</th></tr>
+    <tr><td>Đổi sang máy chấm công khác</td><td>viết adapter mới cài <code>IdentitySource</code> và <code>Announcer</code></td><td>pairing-fsm, pump-fsm, main</td></tr>
+    <tr><td>Thêm trụ thứ 4 (hoặc đổi cổng COM, IP máy chấm công)</td><td>thay đổi trên server (thêm <code>pump</code>, <code>sensor</code>, <code>terminal</code>); hệ thống tự áp</td><td>mọi crate, mọi file cấu hình</td></tr>
+    <tr><td>Đổi nơi lấy danh mục (cloud khác, hoặc quản trị tại chỗ)</td><td>viết adapter mới cài <code>MasterDataSource</code></td><td>sync-fsm, sync-planner, DB</td></tr>
+    <tr><td>Thêm một máy chấm công thứ hai</td><td>thêm một khối <code>[[terminal]]</code> trong config; <code>terminal_sync</code> đã có cột <code>terminal_id</code></td><td>sync-planner, FSM</td></tr>
+    <tr><td>Đổi luật hợp lệ (khung giờ được đổ, danh sách cấm mới)</td><td>sửa hàm trong <code>access-policy</code> và test của nó</td><td>pairing-fsm, adapter, main</td></tr>
+    <tr><td>Đổi nơi lưu người và thẻ (SQLite sang dịch vụ khác)</td><td>viết adapter mới cài <code>Directory</code></td><td>access-policy, FSM</td></tr>
+    <tr><td>Đổi sang bộ số khác (không phải Montech)</td><td>viết adapter mới cài <code>PumpDriver</code> (và codec của nó)</td><td>FSM, các port khác</td></tr>
+    <tr><td>Thêm cột bơm thứ hai</td><td>thêm một khối <code>[[pump]]</code> trong config; main tạo thêm một task</td><td>mọi crate</td></tr>
+    <tr><td>Đẩy giao dịch lên cloud</td><td>thêm adapter đọc bảng outbox của <code>SalesStore</code></td><td>lõi</td></tr>
+    <tr><td>Đổi cách báo tài xế (TTS, đèn, không báo)</td><td>cài lại <code>Announcer</code></td><td>pump-fsm</td></tr>
+    <tr><td>Test mốc thời gian</td><td>dùng <code>ManualClock</code>, tua đến 20 000 ms</td><td>không cần chờ thật</td></tr>
+  </table></div>
+
+  <h2>Quy tắc để giữ loose coupling</h2>
+  <ol class="rules">
+    <li>Domain <span class="bad">không</span> <code>use</code> <code>tokio</code>, <code>serialport</code>, <code>reqwest</code>, <code>rusqlite</code>.</li>
+    <li>Adapter <span class="bad">không</span> <code>use</code> adapter khác. Muốn phối hợp thì qua main.</li>
+    <li><b>Cấu hình trạm (trụ, cảm biến và cổng COM, máy chấm công) lấy từ server, không sửa tại chỗ.</b> Thêm hoặc tắt một trụ là thay đổi trên server; hệ thống tự bật hoặc dừng, và <span class="ok">chỉ dừng trụ đã khóa</span>.</li>
+    <li><b>Tài xế và xe không gắn với trụ:</b> bơm ở đâu cũng được. Trụ chỉ ghi lại trong phiên để thống kê, chống thất thoát.</li>
+    <li><b>Dữ liệu cục bộ là nguồn sự thật, máy chấm công chỉ là bản sao.</b> Thay đổi từ cloud có hiệu lực ở DB cục bộ trước, rồi mới đẩy xuống máy. Thu hồi một thẻ có hiệu lực ngay ở <code>Directory</code> dù máy chấm công chưa kịp xóa.</li>
+    <li><b>Đồng bộ chạy ở task riêng, không chặn việc bơm.</b> Máy chấm công offline thì thử lại theo backoff, trong lúc đó hệ thống vẫn xác thực bằng dữ liệu cục bộ.</li>
+    <li><b>Thiết bị chỉ báo "cách xác thực và mã số", không báo vai trò.</b> Tài xế hay xe do <code>Directory</code> quyết, dựa trên dữ liệu cục bộ.</li>
+    <li><b>Không tin hoàn toàn thiết bị ngoài.</b> Mọi <code>Credential</code> phải qua <code>Directory</code> và <code>access-policy</code> trước khi vào FSM. Không đọc được dữ liệu thì <span class="bad">từ chối</span> (fail closed).</li>
+    <li>FSM chỉ <span class="ok">trả về Effect</span>, không tự gọi I/O.</li>
+    <li>Thời gian vào qua <code>Clock</code>, không gọi <code>Instant::now()</code> trong lõi.</li>
+    <li>Quirk của thiết bị nằm trong adapter, không lọt vào domain.</li>
+    <li>Lỗi ở <code>Announcer</code> hoặc <code>SalesStore</code> không được làm rớt vòng khóa cột bơm ("ưu tiên khóa").</li>
+  </ol>
+  <p class="lead" style="margin-top:20px">Đây là kiến trúc đích (bản thiết kế). Code Rust hiện tại mới có <code>montech-codec</code>, <code>pump-fsm</code>, <code>montech-sim</code>, <code>edge-service</code>. Các port, <code>pairing-fsm</code> và các adapter còn lại chưa viết.</p>
+</div>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const $=s=>document.querySelector(s);
+function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in (a||{}))e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- sơ đồ: node ---------- */
+const NMAIN={
+ term:{x:20,y:70,w:170,h:70,t:'dev',l:'Máy chấm công',s:'Hikvision DS-K1T342'},
+ loa:{x:20,y:170,w:170,h:60,t:'dev',l:'Loa',s:'trên máy chấm công'},
+ dev:{x:20,y:330,w:170,h:96,t:'dev',l:'Bộ số Montech',s:'RS-485 · 9600 8N1',badge:'dev'},
+ db:{x:20,y:520,w:170,h:60,t:'dev',l:'Dữ liệu cục bộ',s:'SQLite: người · thẻ · giao dịch'},
+ hik:{x:235,y:70,w:180,h:160,t:'adapter',tall:1,l:'adapter-hikvision',s:'alertStream · TwoWayAudio'},
+ ser:{x:235,y:330,w:180,h:80,t:'adapter',l:'adapter-montech-serial',s:'serial · echo · khớp lệnh'},
+ cod:{x:235,y:430,w:180,h:44,t:'domain thin',l:'montech-codec',s:'byte ↔ lệnh (thuần)'},
+ sql:{x:235,y:520,w:180,h:60,t:'adapter',l:'adapter-sqlite',s:'cài SalesStore + Directory'},
+ pid:{x:470,y:70,w:170,h:60,t:'port',l:'IdentitySource',s:'luồng Credential'},
+ pann:{x:470,y:170,w:170,h:60,t:'port',l:'Announcer',s:'phát thông báo'},
+ ppump:{x:470,y:330,w:170,h:80,t:'port',l:'PumpDriver',s:'send(cmd) · read()'},
+ pclk:{x:470,y:262,w:170,h:44,t:'port',l:'Clock',s:'now_ms()'},
+ pdir:{x:470,y:430,w:170,h:60,t:'port',l:'Directory',s:'resolve(credential)'},
+ pstore:{x:470,y:520,w:170,h:60,t:'port',l:'SalesStore',s:'save(sale)'},
+ main:{x:700,y:70,w:170,h:510,t:'app',tall:1,l:'edge-service',s:'main · điều phối'},
+ pair:{x:930,y:70,w:230,h:100,t:'domain',l:'pairing-fsm',s:'ghép tài xế + xe (60 s)',badge:'pair'},
+ policy:{x:930,y:190,w:230,h:80,t:'domain',l:'access-policy',s:'luật: đúng loại, còn hạn, không bị cấm'},
+ pfsm:{x:930,y:290,w:230,h:110,t:'domain',l:'pump-fsm',s:'khóa → mở → bơm → khóa',badge:'pfsm'},
+ core:{x:930,y:440,w:230,h:60,t:'domain',l:'station-core',s:'kiểu: Event · Effect · Credential'}
+};
+let N=NMAIN;   // sơ đồ đang hiển thị (đổi khi chuyển sang luồng đồng bộ)
+const cen=n=>({x:n.x+n.w/2,y:n.y+n.h/2});
+function anchor(id,oid){
+  const n=N[id],o=N[oid],oc=cen(o),c=cen(n);
+  if(n.tall){const y=Math.min(n.y+n.h-16,Math.max(n.y+16,oc.y));return{x:oc.x>c.x?n.x+n.w:n.x,y}}
+  const dx=oc.x-c.x,dy=oc.y-c.y;
+  if(Math.abs(dx)>=Math.abs(dy)*.6)return{x:dx>0?n.x+n.w:n.x,y:c.y};
+  return{x:c.x,y:dy>0?n.y+n.h:n.y};
+}
+const EDGES_MAIN=[['term','hik'],['loa','hik'],['hik','pid'],['hik','pann'],['pid','main'],['pann','main'],
+ ['dev','ser'],['ser','ppump'],['ppump','main'],['db','sql'],['sql','pstore'],['pstore','main'],
+ ['pclk','main'],['main','pair'],['main','pfsm'],['ser','cod'],['sql','pdir'],['pdir','main'],['main','policy']];
+let EDGES=EDGES_MAIN;
+const ek=(a,b)=>[a,b].sort().join('|');
+
+/* ---------- màu trạng thái ---------- */
+const SC={LOCKED:'#5f7088',ENABLING:'#d58a1f',READY:'#0f9d8a',PUMPING:'#2f6fdd',LOCKING:'#d58a1f',FAULTED:'#d64545',
+ Idle:'#5f7088',HaveDriver:'#d58a1f',HaveVehicle:'#d58a1f',Paired:'#0f9d8a',
+ 'Khởi động':'#5f7088','Chờ bơm':'#0f9d8a','Đang bơm':'#2f6fdd','Kết thúc':'#d58a1f',
+ Pulling:'#2f6fdd',Pushing:'#2f6fdd',Synced:'#0f9d8a',Failed:'#d64545',
+ Planned:'#d58a1f',Running:'#0f9d8a',Draining:'#d58a1f'};
+const KC={in:'--in',out:'--out',io:'--io'};
+const KN={in:'Event vào lõi',out:'Effect ra khỏi lõi',io:'Giao tiếp với thiết bị'};
+
+/* ---------- hai sơ đồ: chạy bơm (main) và đồng bộ danh mục (sync) ---------- */
+const NSYNC={
+ cloud:{x:20,y:70,w:170,h:70,t:'dev',l:'Cloud server',s:'nguồn danh mục tài xế, xe'},
+ db:{x:20,y:250,w:170,h:70,t:'dev',l:'Dữ liệu cục bộ',s:'SQLite: người · thẻ · cursor'},
+ term:{x:20,y:420,w:170,h:70,t:'dev',l:'Máy chấm công',s:'bản sao để nhận diện'},
+ cadp:{x:235,y:70,w:180,h:70,t:'adapter',l:'adapter-cloud-http',s:'kéo thay đổi · TLS · token'},
+ sql:{x:235,y:250,w:180,h:70,t:'adapter',l:'adapter-sqlite',s:'cài PartyRepo'},
+ hik:{x:235,y:420,w:180,h:70,t:'adapter',l:'adapter-hikvision',s:'UserInfo · CardInfo · FDLib'},
+ pmds:{x:470,y:70,w:170,h:70,t:'port',l:'MasterDataSource',s:'pull(since cursor)'},
+ pclk:{x:470,y:170,w:170,h:44,t:'port',l:'Clock',s:'now_ms()'},
+ prepo:{x:470,y:250,w:170,h:70,t:'port',l:'PartyRepo',s:'apply · mark_synced'},
+ ptad:{x:470,y:420,w:170,h:70,t:'port',l:'TerminalAdmin',s:'upsert · delete người, thẻ, mặt'},
+ main:{x:700,y:70,w:170,h:420,t:'app',tall:1,l:'edge-service',s:'main · điều phối'},
+ sfsm:{x:930,y:70,w:230,h:110,t:'domain',l:'sync-fsm',s:'kéo → đẩy → xong, lỗi thì lùi lịch',badge:'sfsm'},
+ plan:{x:930,y:250,w:230,h:90,t:'domain',l:'sync-planner',s:'cần đẩy gì, theo thứ tự nào'}
+};
+const EDGES_SYNC=[['cloud','cadp'],['cadp','pmds'],['pmds','main'],['pclk','main'],['db','sql'],['sql','prepo'],['prepo','main'],
+ ['term','hik'],['hik','ptad'],['ptad','main'],['main','sfsm'],['main','plan']];
+const GRAPH_MAIN={N:NMAIN,EDGES:EDGES_MAIN,h:640,bulY:238,
+ bul:['composition root','đọc config.toml','nối adapter vào port','1 task cho mỗi cột bơm','Event → FSM → Effect','nơi DUY NHẤT biết mọi thứ']};
+const GRAPH_SYNC={N:NSYNC,EDGES:EDGES_SYNC,h:540,bulY:250,
+ bul:['kéo thay đổi từ cloud','ghi DB trong 1 giao dịch','lập kế hoạch đẩy','gọi từng lệnh xuống máy','ghi trạng thái, lùi lịch khi lỗi']};
+
+/* ---- sơ đồ 3: cấu hình trạm lấy từ server (3 trụ: mỗi trụ 1 cảm biến COM + 1 máy chấm công IP tĩnh) ---- */
+const NTOPO={
+ cloud:{x:20,y:70,w:170,h:70,t:'dev',l:'Cloud server',s:'cấu hình trạm + danh mục'},
+ db:{x:20,y:250,w:170,h:70,t:'dev',l:'Dữ liệu cục bộ',s:'pump · sensor · terminal'},
+ devs:{x:20,y:380,w:170,h:70,t:'dev',l:'Cảm biến ×3',s:'bộ số Montech · RS-485'},
+ terms:{x:20,y:490,w:170,h:70,t:'dev',l:'Máy chấm công ×3',s:'IP tĩnh · mạng LAN'},
+ cadp:{x:235,y:70,w:180,h:70,t:'adapter',l:'adapter-cloud-http',s:'kéo cấu hình · TLS · token'},
+ sql:{x:235,y:250,w:180,h:70,t:'adapter',l:'adapter-sqlite',s:'cài PartyRepo'},
+ ser:{x:235,y:380,w:180,h:70,t:'adapter',l:'adapter-montech-serial',s:'COM do server cấp'},
+ hik:{x:235,y:490,w:180,h:70,t:'adapter',l:'adapter-hikvision',s:'IP, mật khẩu do server cấp'},
+ pmds:{x:470,y:70,w:170,h:70,t:'port',l:'MasterDataSource',s:'pull(since cursor)'},
+ prepo:{x:470,y:250,w:170,h:70,t:'port',l:'PartyRepo',s:'apply · mark_applied'},
+ ppump:{x:470,y:380,w:170,h:70,t:'port',l:'PumpDriver',s:'send(cmd) · read()'},
+ pid:{x:470,y:490,w:170,h:70,t:'port',l:'IdentitySource',s:'luồng Credential'},
+ main:{x:700,y:70,w:170,h:490,t:'app',tall:1,l:'edge-service',s:'main · điều phối'},
+ tplan:{x:930,y:70,w:230,h:120,t:'domain',l:'topology-planner',s:'kiểm tra · so khớp với đang chạy',badge:'tplan'}
+};
+const EDGES_TOPO=[['cloud','cadp'],['cadp','pmds'],['pmds','main'],['db','sql'],['sql','prepo'],['prepo','main'],
+ ['devs','ser'],['ser','ppump'],['ppump','main'],['terms','hik'],['hik','pid'],['pid','main'],['main','tplan']];
+const GRAPH_TOPO={N:NTOPO,EDGES:EDGES_TOPO,h:600,bulY:250,
+ bul:['đọc cấu hình trạm từ DB','hỏi topology-planner','bật, dừng, nối lại các trụ','chỉ dừng trụ đã khóa','server là nơi DUY NHẤT sửa']};
+const GRAPHS={main:GRAPH_MAIN,sync:GRAPH_SYNC,topo:GRAPH_TOPO};
+
+/* ---------- vẽ sơ đồ nền (dựng lại khi đổi sơ đồ) ---------- */
+const svg=$('#svg');
+const gCols=el('g',{},svg),gEdges=el('g',{},svg),gDeps=el('g',{},svg),gNodes=el('g',{},svg),gPk=el('g',{},svg);
+const COLS=[['Thiết bị ngoài',105],['Adapter',325],['Port (trait)',555],['Application',785],['Domain thuần (không I/O)',1045]];
+let edgeEl={},nodeEl={},badgeEl={},curGraph='main';
+function buildGraph(g,name){
+  curGraph=name;N=g.N;EDGES=g.EDGES;
+  svg.setAttribute('viewBox','0 0 1180 '+g.h);
+  [gCols,gEdges,gDeps,gNodes].forEach(x=>{while(x.firstChild)x.removeChild(x.firstChild)});
+  COLS.forEach(([t,x])=>{const e=el('text',{x,y:30,class:'col','text-anchor':'middle'},gCols);e.textContent=t.toUpperCase()});
+  edgeEl={};
+  EDGES.forEach(([a,b])=>{const p=anchor(a,b),q=anchor(b,a);
+    edgeEl[ek(a,b)]=el('path',{class:'edge',d:`M${p.x} ${p.y}L${q.x} ${q.y}`},gEdges)});
+  nodeEl={};badgeEl={};
+  for(const id in N){
+    const n=N[id],gg=el('g',{class:'node t-'+n.t.split(' ').join(' t-')},gNodes);nodeEl[id]=gg;
+    el('rect',{class:'box',x:n.x,y:n.y,width:n.w,height:n.h,rx:12},gg);
+    const cx=n.x+n.w/2;
+    const l=el('text',{class:'nl',x:cx,y:n.y+(n.tall?30:n.h>=60?24:19),'text-anchor':'middle'},gg);l.textContent=n.l;
+    const s=el('text',{class:'ns',x:cx,y:n.y+(n.tall?48:n.h>=60?41:35),'text-anchor':'middle'},gg);s.textContent=n.s;
+    if(n.badge){
+      const by=n.y+n.h-32,b=el('g',{class:'badge'},gg);
+      const r=el('rect',{x:n.x+16,y:by,width:n.w-32,height:24},b);
+      const t=el('text',{x:cx,y:by+17},b);badgeEl[n.badge]={r,t};
+    }
+    gg.addEventListener('click',ev=>{ev.stopPropagation();openInfo(id)});
+  }
+  g.bul.forEach((t,i)=>{const e=el('text',{class:'bul',x:785,y:g.bulY+i*26},gNodes);e.textContent=t});
+}
+buildGraph(GRAPH_MAIN,'main');
+function setBadge(k,v){const b=badgeEl[k];if(!b)return;b.t.textContent=v;b.r.setAttribute('fill',SC[v]||'#5f7088')}
+
+/* ---------- thông tin từng module (bấm vào để xem) ---------- */
+const TYPE_LABEL={dev:'Thiết bị ngoài',adapter:'Adapter',port:'Port (trait)',app:'Application',domain:'Domain thuần'};
+const TYPE_COLOR={dev:'#6f7f92',adapter:'#d58a1f',port:'#7a59d4',app:'#0f9d8a',domain:'#46993a'};
+const INFO={
+ term:{role:'Nhận diện tài xế bằng khuôn mặt và xe bằng thẻ NFC, rồi báo cho server biết ngay.',
+  in:['Khuôn mặt, thẻ NFC của người đứng trước máy','Lệnh ISAPI từ server: thêm, xóa người, thẻ, ảnh mặt'],
+  out:['Event qua alertStream: 5/75 mặt khớp, 5/1 thẻ hợp lệ, 5/9 thẻ chưa đăng ký, 5/76 mặt lạ'],
+  note:['Không quyết định có cho đổ xăng hay không. Việc đó của lõi.']},
+ loa:{role:'Phát tiếng ra cho tài xế nghe.',
+  in:['Luồng âm thanh G.711 µ-law, 8 kHz, mono, đẩy đúng thời gian thực qua TwoWayAudio'],
+  out:['Âm thanh'],
+  note:['Máy không lưu file, mỗi lần phát phải đẩy lại luồng.','Gửi dồn khung thì tiếng bị vỡ.']},
+ dev:{role:'Điều khiển van bơm, đếm lít và tiền.',
+  in:['Khung RS-485 (9600 8N1): 0x01 điều khiển từ xa, 0x02 cho phép bơm, 0x03 đặt lít, 0x06 đọc trạng thái'],
+  out:['ACK với status 0 = thành công','Trạng thái: Khởi động, Chờ bơm, Đang bơm, Kết thúc','Số lít, số tiền, đơn giá, tổng tích lũy, số lần bơm'],
+  note:['Không có cảm biến riêng: cò bơm chỉ thấy qua việc trạng thái đổi từ Chờ sang Bơm.','Thoát "Khởi động" sau chuỗi 0x01, 0x02, 0x03.']},
+ db:{role:'Nơi lưu bền các giao dịch.',in:['Bản ghi giao dịch (tài xế, xe, số lít, số tiền, khung hex gốc)'],out:['Bản ghi đã lưu, truy vấn lại khi cần'],
+  note:['Chỉ adapter-sqlite mới chạm vào nó.']},
+ hik:{role:'Nói chuyện ISAPI với máy chấm công: dịch event thô thành Credential và phát âm thanh. Cài hai port: IdentitySource và Announcer.',
+  in:['Event thô từ alertStream (JSON, multipart) và kết quả truy vấn bù AcsEvent','Yêu cầu Announce(thông báo) từ port Announcer'],
+  out:['Credential{Face hoặc Card, mã số} cho IdentitySource','Luồng âm thanh G.711 xuống loa'],
+  note:['Quirk nằm ở đây: Digest auth, alertStream ngắt và nối lại, bù event bị lọt.','Không quyết định ghép hay mở khóa, và không gọi adapter khác.']},
+ ser:{role:'Gửi và nhận khung RS-485 với bộ số, xử lý mọi quirk của đường truyền. Cài port PumpDriver.',
+  in:['Command có kiểu: RemoteOn, AllowOn, SetLimit, Read'],
+  out:['Reply có kiểu: Ack, Status','Hoặc lỗi: Timeout, Rejected, Echo'],
+  note:['Bỏ phần echo của USB-RS485, chỉ nhận phản hồi khớp serial, lệnh, epoch.','Không biết "khi nào nên mở khóa", chỉ làm theo lệnh.']},
+ cod:{role:'Đổi qua lại giữa byte và lệnh hoặc phản hồi có kiểu. Logic thuần, không I/O.',
+  in:['Struct lệnh, hoặc byte thô từ đường truyền'],out:['Khung 0x7E, Length, Cmd, Data, CRC (XOR), 0x7F','Hoặc struct phản hồi đã giải mã'],
+  note:['Số nhiều byte là little-endian.','Dùng được ở dự án khác chỉ bằng dependency.']},
+ sql:{role:'Cài đặt port SalesStore bằng SQLite.',in:['Sale từ port SalesStore'],out:['Kết quả ok hoặc lỗi'],
+  note:['Sau này có thể thêm bảng outbox để đẩy lên cloud mà không đụng lõi.']},
+ pid:{role:'Hợp đồng: "cho tôi luồng Credential". Lõi chỉ biết port này, không biết máy chấm công là gì.',
+  in:['(không có, đây là luồng chỉ đọc)'],out:['Credential { Face hoặc Card, mã số }'],
+  note:['Thật: adapter-hikvision.','Test: FakeIdentitySource bắn chuỗi credential định sẵn.']},
+ pann:{role:'Hợp đồng: "hãy báo cho tài xế biết".',in:['Notice: Ready, Idle, Timeout, Error, Alert'],out:['Ok hoặc lỗi (lỗi chỉ ghi log, không ảnh hưởng điều khiển bơm)'],
+  note:['Thật: adapter-hikvision qua TwoWayAudio.','Test: RecordingAnnouncer ghi lại đã được gọi gì.']},
+ ppump:{role:'Hợp đồng: "gửi lệnh và đọc trạng thái bộ số".',in:['Command: RemoteOn, AllowOn, SetLimit, Read'],out:['Reply: Ack hoặc Status','Lỗi có kiểu'],
+  note:['Thật: adapter-montech-serial.','Test: montech-sim (bộ số giả).','Bộ số khác thì chỉ cần cài lại port này.']},
+ pclk:{role:'Hợp đồng: "bây giờ là mấy giờ". Lõi không gọi Instant::now.',in:['(không có)'],out:['now_ms (số mili giây)'],
+  note:['Thật: SystemClock.','Test: ManualClock, tua tay đến 20 000 ms mà không phải chờ.']},
+ pstore:{role:'Hợp đồng: "hãy lưu giao dịch này".',in:['Sale'],out:['Ok hoặc lỗi'],
+  note:['Thật: adapter-sqlite.','Test: InMemoryStore.']},
+ main:{role:'Composition root: nơi duy nhất biết mọi thứ. Nối adapter vào port, đưa Event vào FSM, thực thi Effect ra.',
+  in:['Credential từ IdentitySource','Reply, Status từ PumpDriver','Tick từ Clock','Cấu hình config.toml'],
+  out:['Event đưa vào pairing-fsm và pump-fsm','Thực thi Effect: PumpDriver.send, Announcer.announce, SalesStore.save'],
+  note:['Chạy một task cho mỗi cột bơm.','Không chứa luật nghiệp vụ: luật nằm trong FSM.','Các FSM không biết nhau, chỉ main nối chúng.']},
+ pair:{role:'Ghép tài xế và xe trong cửa sổ 60 giây. Hàm thuần: (state, event) → (state mới, effect).',
+  in:['Event::Credential (mặt, thẻ)','Event::Tick','Event::Reset'],
+  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)'],
+  note:['Thẻ của tài xế quẹt như thẻ xe thì bị bỏ qua.','Không gọi I/O, test bằng cargo test.']},
+ pfsm:{role:'Quyết định khi nào mở khóa, chờ, bơm và khóa lại. Luôn ưu tiên khóa.',
+  in:['Event::Authorized','Event::Reply (ack, trạng thái bộ số)','Event::Tick','Event::Cancel, Retry'],
+  out:['State: LOCKED, ENABLING, READY, PUMPING, LOCKING, FAULTED','Effect::Send(lệnh), Announce(thông báo), Record(giao dịch), Alert'],
+  note:['20 giây chưa bóp cò thì nhắc, 60 giây thì khóa.','Khóa sau mọi kết quả, và giành lại quyền khi thấy bơm ngoài hệ thống.']},
+ core:{role:'Các kiểu dữ liệu dùng chung giữa mọi module.',in:['(không có logic)'],out:['Event, Effect, Credential, PumpId, Ml, Sale'],
+  note:['Chỉ là kiểu, không có hành vi và không I/O.']}
+};
+Object.assign(INFO,{
+ pdir:{role:'Hợp đồng: "credential này là ai, có hợp lệ theo dữ liệu CỦA TA không". Đây là cách hệ thống không tin hoàn toàn máy chấm công.',
+  in:['Credential { Face hoặc Card, mã số }'],
+  out:['Person { id, tên, loại: tài xế hoặc xe, còn hiệu lực, hạn dùng }','Hoặc Unknown nếu không có','Hoặc lỗi nếu không đọc được dữ liệu'],
+  note:['Không đọc được dữ liệu thì từ chối, không cho qua (fail closed).','Chỉ đọc, không ghi.','Thật: adapter-sqlite. Test: InMemoryDirectory.']},
+ policy:{role:'Các luật hợp lệ, viết thành hàm thuần: nhận Person và Credential, trả quyết định.',
+  in:['Person (từ Directory)','Credential đã nhận','Thời điểm hiện tại (từ Clock)'],
+  out:['Verdict::Accept','Verdict::Reject(Unknown | WrongKind | Blocked | Expired | NotYetValid | DirectoryError)'],
+  note:['Lượng xăng không giới hạn nên không có luật hạn mức.','Tách khỏi pairing-fsm để test riêng từng luật.','Đổi luật (thêm khung giờ được đổ chẳng hạn) không đụng FSM.','Không I/O.']},
+ pair:{role:'Ghép tài xế và xe trong cửa sổ 60 giây. Chỉ nhận những gì đã được xác minh. Hàm thuần: (state, event) → (state mới, effect).',
+  in:['Event::Identified(Person) khi đã qua Directory và access-policy','Event::Rejected(lý do)','Event::Tick','Event::Reset'],
+  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)','Effect::Announce(Rejected) và ghi log khi bị từ chối'],
+  note:['Không bao giờ nhận Credential thô chưa xác minh.','Không gọi I/O, test bằng cargo test.']},
+ main:{role:'Composition root: nơi duy nhất biết mọi thứ. Nối adapter vào port, đưa Event vào FSM, thực thi Effect ra.',
+  in:['Credential từ IdentitySource','Person hoặc Unknown từ Directory','Reply, Status từ PumpDriver','Tick từ Clock','Cấu hình config.toml'],
+  out:['Gọi Directory.resolve rồi access-policy.check trước khi cho vào FSM','Đưa Identified, Rejected, Authorized, Tick vào pairing-fsm và pump-fsm','Thực thi Effect: PumpDriver.send, Announcer.announce, SalesStore.save'],
+  note:['Chạy một task cho mỗi cột bơm.','Không chứa luật nghiệp vụ: luật nằm trong access-policy và FSM.','Các FSM không biết nhau, chỉ main nối chúng.']},
+ sql:{role:'Cài đặt hai port bằng cùng một cơ sở dữ liệu SQLite: SalesStore (ghi giao dịch) và Directory (đọc người, thẻ).',
+  in:['Sale từ SalesStore','Credential cần tra từ Directory'],out:['Kết quả ok hoặc lỗi','Person hoặc Unknown'],
+  note:['Sau này có thể thêm bảng outbox để đẩy lên cloud mà không đụng lõi.','Có thể tách Directory thành adapter riêng nếu muốn.']},
+ db:{role:'Nguồn sự thật cục bộ: ai là tài xế, thẻ nào của xe nào, hạn dùng, ai bị cấm, và các giao dịch đã bán.',
+  in:['Giao dịch mới','Dữ liệu người và thẻ khi quản trị viên đăng ký hoặc xóa'],out:['Bản ghi người, thẻ, giao dịch khi được hỏi'],
+  note:['Chỉ adapter-sqlite chạm vào nó.','Dữ liệu trên máy chấm công chỉ là bản sao để nhận diện, không phải nguồn sự thật.']},
+ term:{role:'Nhận diện tài xế bằng khuôn mặt và xe bằng thẻ NFC, rồi báo cho server biết ngay.',
+  in:['Khuôn mặt, thẻ NFC của người đứng trước máy','Lệnh ISAPI từ server: thêm, xóa người, thẻ, ảnh mặt'],
+  out:['Event qua alertStream: 5/75 mặt khớp, 5/1 thẻ hợp lệ, 5/9 thẻ chưa đăng ký, 5/76 mặt lạ'],
+  note:['Kết luận của máy chỉ là gợi ý. Hệ thống đối chiếu lại với dữ liệu cục bộ rồi mới tin.','Không quyết định có cho đổ xăng hay không.']}
+});
+Object.assign(INFO,{
+ pid:{role:'Hợp đồng: "cho tôi luồng xác thực vừa xảy ra". Chỉ báo CÁCH xác thực và MÃ SỐ, tuyệt đối không báo vai trò (tài xế hay xe), vì thiết bị không biết.',
+  in:['(không có, đây là luồng chỉ đọc)'],
+  out:['Credential { cách: Face hoặc Card, mã số: employeeNo hoặc cardNo, thời điểm, số thứ tự event }'],
+  note:['Thẻ của tài xế và thẻ của xe cho ra event y hệt nhau, nên không thể phân biệt ở đây.','Vai trò do Directory quyết, dựa vào dữ liệu cục bộ.','Thật: adapter-hikvision. Test: FakeIdentitySource.']},
+ hik:{role:'Nói chuyện ISAPI với máy chấm công: dịch event thô thành Credential (cách xác thực và mã số) và phát âm thanh. Cài hai port: IdentitySource và Announcer.',
+  in:['Event thô từ alertStream (JSON, multipart) và kết quả truy vấn bù AcsEvent','Yêu cầu Announce(thông báo) từ port Announcer'],
+  out:['Credential{Face hoặc Card, mã số} cho IdentitySource','Luồng âm thanh G.711 xuống loa'],
+  note:['Chỉ dịch: 5/75 thành Face, 5/1 thành Card. Không gán vai trò.','Quirk nằm ở đây: Digest auth, alertStream ngắt và nối lại, bù event bị lọt.','Không quyết định ghép hay mở khóa, và không gọi adapter khác.']},
+ pdir:{role:'Hợp đồng: "mã số này là ai trong dữ liệu CỦA TA". Đây là nơi duy nhất quyết định vai trò (tài xế hay xe) và hiệu lực.',
+  in:['Credential { cách, mã số }'],
+  out:['Person { id, tên, kind: Driver hoặc Vehicle, còn hiệu lực, hạn dùng }','Hoặc Unknown nếu không có','Hoặc lỗi nếu không đọc được dữ liệu'],
+  note:['kind do ta đặt khi đăng ký người hoặc xe, không lấy từ máy chấm công.','Không đọc được dữ liệu thì từ chối, không cho qua (fail closed).','Chỉ đọc. Thật: adapter-sqlite. Test: InMemoryDirectory.']},
+ pair:{role:'Ghép một tài xế và một xe trong cửa sổ 60 giây. Ghép theo Person.kind, không theo cách xác thực. Hàm thuần: (state, event) → (state mới, effect).',
+  in:['Event::Identified(Person) khi đã qua Directory và access-policy','Event::Rejected(lý do)','Event::Tick','Event::Reset'],
+  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)','Effect::Announce(Rejected) và ghi log khi bị từ chối'],
+  note:['kind=Driver (bằng mặt hoặc thẻ) vào ô tài xế, kind=Vehicle vào ô xe.','Không bao giờ nhận Credential thô chưa xác minh.','Không gọi I/O, test bằng cargo test.']}
+});
+/* thông tin các module của sơ đồ đồng bộ: dùng thay INFO khi đang xem luồng 6 đến 8 */
+const INFO_SYNC={
+ cloud:{role:'Nơi quản trị danh mục tài xế và xe (nếu chọn cloud làm nguồn). Ta chỉ kéo thay đổi về, không ghi ngược danh mục.',
+  in:['Yêu cầu kéo thay đổi kể từ cursor','Báo cáo trạng thái đồng bộ (qua outbox)'],out:['Danh sách thay đổi có version: tài xế, xe, thẻ, ảnh mặt, thu hồi'],
+  note:['Giao thức và xác thực chưa chốt (HTTP hay MQTT).','Nếu danh mục quản trị ngay tại máy chủ cục bộ thì không cần luồng này.']},
+ cadp:{role:'Nói chuyện với cloud. Cài port MasterDataSource (kéo thay đổi) và CloudSink (đẩy outbox).',
+  in:['pull(since cursor)','Envelope từ outbox'],out:['Changes có kiểu (party, credential, ảnh) kèm version'],
+  note:['TLS, token, retry mạng nằm ở đây.','Không ghi DB, không gọi máy chấm công.']},
+ pmds:{role:'Hợp đồng: "cho tôi các thay đổi danh mục kể từ cursor này".',in:['Cursor (mốc đã đồng bộ tới đâu)'],out:['Danh sách Change { version, party | credential | ảnh | thu hồi }'],
+  note:['Thật: adapter-cloud-http. Test: FakeMasterData.']},
+ pclk:{role:'Hợp đồng: "bây giờ là mấy giờ". Dùng để chạy nhịp đồng bộ và hẹn thử lại.',in:['(không có)'],out:['now_ms'],note:['Test: ManualClock, tua tay để thử backoff.']},
+ prepo:{role:'Hợp đồng GHI vào danh mục cục bộ: áp thay đổi, đánh dấu cần đẩy, dời cursor, đánh dấu đã đồng bộ. Khác với Directory (chỉ đọc).',
+  in:['apply(changes, cursor mới)','mark_synced(party, version)','mark_failed(party, lỗi, thử lại lúc nào)'],out:['Ok hoặc lỗi','Danh sách bản ghi đang chờ đẩy'],
+  note:['apply làm trong MỘT giao dịch: áp thay đổi, đánh dấu pending, dời cursor.','Thật: adapter-sqlite. Test: InMemoryRepo.']},
+ ptad:{role:'Hợp đồng: "chỉnh danh mục trên máy chấm công". Đây là chiều quản trị, khác với IdentitySource (chiều nhận event).',
+  in:['TerminalOp: UpsertUser, UpsertCard, UpsertFace, DeleteUser, DeleteCard, DeleteFace'],out:['Ok, hoặc lỗi có kiểu: Timeout, Rejected, Busy'],
+  note:['Thật: adapter-hikvision (UserInfo/SetUp, CardInfo/SetUp, FDSetUp).','Xóa dùng PUT và chậm, hãng khuyên timeout 60 giây.','Vân tay: máy hỗ trợ nhưng cách đẩy xuống chưa kiểm chứng.']},
+ plan:{role:'Hàm thuần: từ các bản ghi cần đẩy, sinh danh sách lệnh đúng thứ tự.',
+  in:['Danh sách party và credential có version lớn hơn version đã đẩy'],out:['Vec<TerminalOp> theo thứ tự: thêm người, rồi thẻ, rồi mặt; xóa thì ngược lại'],
+  note:['Không I/O.','Các lệnh đều upsert hoặc xóa theo mã nên idempotent.']},
+ sfsm:{role:'Máy trạng thái của một chu kỳ đồng bộ, cùng chính sách thử lại.',
+  in:['Event::Tick','Event::Pulled(changes)','Event::Planned','Event::Applied','Event::ApplyFailed'],
+  out:['State: Idle, Pulling, Pushing, Synced, Failed','Effect::Pull(since), Apply(ops), ScheduleRetry(delay), Record'],
+  note:['Backoff tăng dần khi lỗi.','Quá số lần thử thì cảnh báo, không tự bỏ.','Không gọi I/O.']},
+ main:{role:'Composition root. Ở luồng này: chuyển Tick vào sync-fsm, thực thi Pull và Apply, ghi trạng thái xuống DB.',
+  in:['Tick từ Clock','Changes từ MasterDataSource','Kết quả từng lệnh từ TerminalAdmin'],
+  out:['Event vào sync-fsm','Pull, Apply, mark_synced, mark_failed'],
+  note:['Không chứa luật đồng bộ: luật nằm ở sync-fsm và sync-planner.','Luồng đồng bộ không chặn luồng bơm: chạy ở task riêng.']},
+ hik:{role:'Ở luồng này dùng chiều quản trị của máy chấm công: thêm, sửa, xóa người, thẻ, ảnh mặt. Cài TerminalAdmin.',
+  in:['TerminalOp từ port TerminalAdmin'],out:['Kết quả có kiểu từng lệnh'],
+  note:['Cùng một adapter với chiều nhận event (IdentitySource), nhưng là hai port khác nhau.','Dùng chung Digest auth.']},
+ sql:{role:'Cài port PartyRepo (ghi danh mục, cursor, trạng thái đồng bộ) trên SQLite.',in:['apply, mark_synced, mark_failed'],out:['Ok hoặc lỗi','Danh sách đang chờ đẩy'],
+  note:['Giao dịch nguyên tử cho apply.']},
+ db:{role:'Nguồn sự thật cục bộ. Thêm bảng terminal_sync (version đã đẩy, trạng thái, số lần thử) và sync_cursor.',
+  in:['Thay đổi danh mục đã kéo','Trạng thái đồng bộ'],out:['Bản ghi chờ đẩy, cursor'],note:['Thay đổi có hiệu lực ở đây trước, rồi mới đẩy xuống máy chấm công.']},
+ term:{role:'Máy chấm công chỉ giữ BẢN SAO danh mục để nhận diện mặt và thẻ. Nguồn sự thật là dữ liệu cục bộ.',
+  in:['Lệnh ISAPI thêm, sửa, xóa người, thẻ, ảnh mặt'],out:['Phản hồi từng lệnh'],note:['Có thể chậm hơn dữ liệu cục bộ vài giây đến vài phút, hoặc offline.']}
+};
+/* thông tin các module của sơ đồ cấu hình trạm (luồng 9 và 10) */
+const INFO_TOPO={
+ cloud:{role:'Server: nơi DUY NHẤT sửa cấu hình trạm (trụ, cảm biến, máy chấm công) và danh mục tài xế, xe.',
+  in:['Yêu cầu kéo cấu hình kể từ cursor','Báo cáo đã áp cấu hình (qua outbox)'],out:['pump, sensor, terminal (kèm mật khẩu máy chấm công), có version'],
+  note:['Máy cục bộ không có đường sửa cấu hình, chỉ nhận từ đây.','Cổng COM do người vận hành quy hoạch tại đây.']},
+ cadp:{role:'Nói chuyện với server. Cài MasterDataSource (kéo cấu hình và danh mục) và CloudSink (đẩy outbox).',
+  in:['pull(since cursor)'],out:['Changes có kiểu: party, credential, pump, sensor, terminal'],note:['TLS, token, retry mạng ở đây.']},
+ pmds:{role:'Hợp đồng: "cho tôi thay đổi kể từ cursor này". Dùng chung cho danh mục và cấu hình trạm.',in:['Cursor'],out:['Danh sách Change có version'],note:['Test: FakeMasterData.']},
+ prepo:{role:'Hợp đồng GHI vào dữ liệu cục bộ. Là đường ghi DUY NHẤT vào pump, sensor, terminal.',
+  in:['apply(changes, cursor mới)','mark_applied(version)'],out:['Ok hoặc lỗi'],
+  note:['apply làm trong MỘT giao dịch, kèm dời cursor.','Test: InMemoryRepo.']},
+ sql:{role:'Cài PartyRepo bằng SQLite. Có view station_config (xem nhanh, không mật khẩu) và station_config_issues (phát hiện bất thường).',
+  in:['apply, mark_applied'],out:['Ok hoặc lỗi','Cấu hình đã lưu'],note:['Ràng buộc: một trụ một cảm biến, một máy chấm công.']},
+ db:{role:'Nguồn sự thật cục bộ. Cấu hình trạm gồm ba bảng: pump (thông tin trụ), sensor (cổng COM), terminal (máy chấm công).',
+  in:['Cấu hình từ đồng bộ'],out:['Cấu hình đã lưu, dùng được cả khi mất mạng'],
+  note:['Mất mạng khi khởi động thì dùng bản đã lưu lần trước.','Lần đầu chưa có gì mà chưa có mạng thì chờ.']},
+ ppump:{role:'Hợp đồng nói chuyện với một cảm biến. Mỗi trụ một thể hiện.',in:['Command'],out:['Reply, lỗi có kiểu'],note:['Test: SimPump.']},
+ ser:{role:'Mở cổng COM (do server cấp, mỗi trụ một cổng riêng) rồi nói chuyện RS-485. Mỗi trụ một thể hiện.',
+  in:['com_port, baud, serial (để đóng khung lệnh)'],out:['Kết nối sẵn sàng, hoặc lỗi mở cổng'],
+  note:['Cổng cố định theo cấu hình, không dò, không kiểm tra lại serial.','Đóng cổng chỉ khi trụ đã khóa.']},
+ devs:{role:'Ba cảm biến (bộ số Montech), mỗi trụ một cổng COM riêng.',in:['Khung RS-485'],out:['Trạng thái, số lít'],note:['Gán theo cổng COM cố định trong cấu hình.']},
+ pid:{role:'Hợp đồng nhận Credential. Mỗi trụ một luồng, theo máy chấm công của trụ.',in:['(chỉ đọc)'],out:['Credential { cách, mã số }'],note:['Tài xế và xe không gắn với trụ.']},
+ hik:{role:'Nối máy chấm công bằng IP và mật khẩu do server cấp. Mỗi máy một thể hiện.',
+  in:['host, port, tài khoản, mật khẩu'],out:['Luồng Credential','Kết quả lệnh quản trị'],note:['Không ghi mật khẩu ra log.']},
+ terms:{role:'Ba máy chấm công, mỗi trụ một máy, IP tĩnh trên mạng LAN.',in:['Lệnh ISAPI'],out:['Event xác thực'],
+  note:['Danh mục tài xế và xe giống nhau ở cả ba máy.']},
+ main:{role:'Composition root. Ở đây: đọc cấu hình đã lưu, hỏi topology-planner, bật hoặc dừng từng trụ, nối máy chấm công.',
+  in:['Cấu hình trạm từ DB','Changes từ MasterDataSource','Trạng thái từng trụ'],
+  out:['Hành động: mở hoặc đóng COM, nối hoặc ngắt máy chấm công','Báo kết quả áp cấu hình'],
+  note:['Mỗi trụ một task, lỗi một trụ không kéo sập trụ khác.','Không chứa luật: luật ở topology-planner.']},
+ tplan:{role:'Hàm thuần: kiểm tra cấu hình server gửi về, và so khớp "mong muốn" với "đang chạy".',
+  in:['Cấu hình mong muốn (trụ, cảm biến, máy chấm công)','Trạng thái đang chạy: trụ nào có task, đã khóa hay đang bơm'],
+  out:['validate: Ok hoặc danh sách lỗi (từ chối cả bản)','plan: StartPump, StopPump, RestartSensorLink, ReconnectTerminal, PushFullCatalog'],
+  note:['Chỉ dừng trụ đã khóa, không dừng giữa lượt đổ.','Máy chấm công mới thì đẩy toàn bộ danh mục.','Không bao giờ in mật khẩu.']}
+};
+const INFO_BY_GRAPH={sync:INFO_SYNC,topo:INFO_TOPO};
+const pop=$('#pop'),stage=document.querySelector('.stage');
+let selId=null,prePaused=false;
+function closeInfo(){
+  if(!selId)return;
+  nodeEl[selId].classList.remove('sel');for(const k in edgeEl)edgeEl[k].classList.remove('conn');
+  selId=null;pop.hidden=true;paused=prePaused;if(typeof setPlayLabel==='function'&&cur)setPlayLabel();
+}
+function openInfo(id){
+  if(selId===id){closeInfo();return}
+  if(selId){nodeEl[selId].classList.remove('sel');for(const k in edgeEl)edgeEl[k].classList.remove('conn')}
+  else{prePaused=paused;paused=true}
+  selId=id;const n=N[id],d=((INFO_BY_GRAPH[curGraph]||{})[id])||INFO[id],t=n.t.split(' ')[0];
+  nodeEl[id].classList.add('sel');
+  const nb=[];EDGES.forEach(([a,b])=>{if(a===id||b===id){edgeEl[ek(a,b)].classList.add('conn');nb.push(a===id?b:a)}});
+  const ul=a=>'<ul>'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+  pop.innerHTML=`<button class="x" aria-label="Đóng">✕</button>`
+   +`<h4>${n.l}</h4><span class="ptag" style="background:${TYPE_COLOR[t]}">${TYPE_LABEL[t]}</span>`
+   +`<p>${d.role}</p><div class="pl i">Input</div>${ul(d.in)}<div class="pl o">Output</div>${ul(d.out)}`
+   +(d.note&&d.note.length?`<div class="pl n">Lưu ý</div>${ul(d.note)}`:'')
+   +`<div class="pl n">Nối với</div><div class="chips">${nb.map(b=>`<span class="chip" data-id="${b}">${N[b].l}</span>`).join('')}</div>`;
+  pop.querySelector('.x').onclick=ev=>{ev.stopPropagation();closeInfo()};
+  pop.querySelectorAll('.chip').forEach(c=>c.onclick=ev=>{ev.stopPropagation();openInfo(c.dataset.id)});
+  pop.hidden=false;
+  const sr=stage.getBoundingClientRect(),nr=nodeEl[id].getBoundingClientRect();
+  pop.style.maxHeight=(sr.height-8)+'px';
+  const pw=pop.offsetWidth,ph=pop.offsetHeight;
+  let x=nr.right-sr.left+12;
+  if((nr.left+nr.width/2-sr.left)>sr.width*.55||x+pw>sr.width-4)x=nr.left-sr.left-12-pw;
+  x=Math.max(4,Math.min(x,sr.width-pw-4));
+  const y=Math.max(4,Math.min(nr.top-sr.top,sr.height-ph-4));
+  pop.style.left=x+'px';pop.style.top=y+'px';
+  if(typeof setPlayLabel==='function'&&cur)setPlayLabel();
+}
+svg.addEventListener('click',closeInfo);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfo()});
+
+/* ---------- gói tin ---------- */
+const pk=el('g',{class:'pk',opacity:0},gPk);
+const pkLb=el('g',{class:'lb'},pk),pkR=el('rect',{x:-40,y:-34,width:80,height:24},pkLb),pkT=el('text',{y:-17},pkLb);
+const pkC=el('circle',{r:9},pk);
+function setLabel(txt,col){pkT.textContent=txt;const w=Math.max(70,txt.length*6.9+18);pkR.setAttribute('width',w);pkR.setAttribute('x',-w/2);pkR.setAttribute('stroke',col);pkC.setAttribute('fill',col)}
+function place(x,y){const lx=Math.min(1180-70,Math.max(70,x));pk.setAttribute('transform',`translate(${x} ${Math.max(y,40)})`);pkLb.setAttribute('transform',`translate(${lx-x} 0)`)}
+
+/* ---------- đồng hồ ảo (dừng/chạy/tốc độ) ---------- */
+let vt=0,paused=false,speed=1,last=performance.now(),waiters=[],frameW=[];
+function frame(t){const dt=Math.min(60,t-last);last=t;if(!paused)vt+=dt*speed;
+  const fw=frameW;frameW=[];fw.forEach(r=>r());
+  const rest=[];waiters.forEach(w=>{if(vt>=w.t)w.r();else rest.push(w)});waiters=rest;requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+const sleep=ms=>new Promise(r=>waiters.push({t:vt+ms,r}));
+const nextFrame=()=>new Promise(r=>frameW.push(r));
+
+/* ---------- các luồng ---------- */
+const SCEN=[
+{id:'s1',tab:'1. Một lượt đổ bình thường',init:{pair:'Idle',pfsm:'LOCKED',dev:'Chờ bơm'},steps:[
+ {k:'in',title:'Tài xế nhận mặt trên máy chấm công',route:['term','hik'],label:'event 5/75 · mặt khớp',text:'Máy chấm công tự đẩy event qua alertStream. Đây là dữ liệu thô của Hikvision, các module phía trong chưa biết gì về nó.'},
+ {k:'in',title:'Adapter dịch event thô thành kiểu của hệ thống',route:['hik','pid','main'],label:'Credential{Face, id=tuan}',text:'adapter-hikvision cài đặt port IdentitySource. Credential chỉ gồm CÁCH xác thực (mặt hoặc thẻ) và MÃ SỐ. Nó không biết đó là tài xế hay xe, vì máy chấm công không báo điều đó. main cũng không biết ISAPI hay Digest.'},
+ {k:'out',title:'Không tin hoàn toàn máy chấm công: hỏi dữ liệu cục bộ',route:['main','pdir','sql','db'],label:'resolve(Face, id=tuan)',text:'Máy chấm công chỉ báo "mặt khớp mã tuan". Mã đó là tài xế hay xe, còn hiệu lực không, chỉ dữ liệu cục bộ mới biết. main hỏi port Directory, adapter-sqlite cài Directory và chỉ đọc.'},
+ {k:'in',title:'Dữ liệu cục bộ trả lời',route:['db','sql','pdir','main'],label:'Person{kind=Driver, còn hạn}',text:'Vai trò (tài xế hay xe) nằm ở đây: trường kind do ta đặt lúc đăng ký trong dữ liệu cục bộ, tra theo mã số. Không tìm thấy, hoặc không đọc được, thì coi như không hợp lệ (fail closed).'},
+ {k:'in',title:'access-policy kiểm tra luật',route:['main','policy','main'],label:'check(Person, Face) → Accept',text:'Luật là hàm thuần trong lõi: đúng loại (tài xế hay xe), còn hạn, không bị cấm. Lượng xăng không giới hạn nên không có luật hạn mức. Tách riêng khỏi pairing-fsm nên test từng luật bằng cargo test.'},
+ {k:'in',title:'main chuyển cho pairing-fsm',route:['main','pair'],label:'Event::Identified(driver)',set:{pair:'HaveDriver'},text:'Chỉ khi đã được xác minh mới đưa vào FSM. FSM là hàm thuần: (state, event) → (state mới, các effect). Mới có tài xế nên chuyển sang HaveDriver, còn đợi thẻ xe.'},
+ {k:'in',title:'Tài xế quẹt thẻ xe',route:['term','hik','pid','main','pair'],label:'Credential{Card, id=3862…}',set:{pair:'Paired'},text:'Máy chỉ báo "một thẻ hợp lệ". Directory tra ra thẻ này thuộc Person có kind=Vehicle, đó mới là lý do nó được tính là xe (hoạt ảnh rút gọn bước tra cứu). Tới trong cửa sổ 60 giây nên pairing-fsm đã có đủ cặp tài xế và xe.'},
+ {k:'out',title:'pairing-fsm trả về một Effect, không tự mở khóa',route:['pair','main'],label:'Effect::Authorize(ctx)',set:{pair:'Idle'},text:'FSM chỉ nói "tôi muốn mở khóa". Trong FSM không có dòng nào gọi serial hay HTTP, nên test bằng cargo test rất nhanh và không cần thiết bị.'},
+ {k:'in',title:'main đưa lệnh cho pump-fsm',route:['main','pfsm'],label:'Event::Authorized',set:{pfsm:'ENABLING'},text:'main là người nối hai FSM. pairing-fsm và pump-fsm không biết nhau.'},
+ {k:'out',title:'pump-fsm yêu cầu chuỗi lệnh mở khóa',route:['pfsm','main'],label:'Effect::Send(0x01,0x02,0x03)',text:'Chuỗi bắt buộc: 0x01 ON, 0x02 ON, rồi 0x03 đặt lít. Thiếu một lệnh thì bộ số có thể kẹt ở trạng thái "Khởi động".'},
+ {k:'out',title:'Adapter gửi xuống bộ số',route:['main','ppump','ser','dev'],label:'0x01 · 0x02 · 0x03 (500 L)',text:'adapter-montech-serial gói lệnh bằng montech-codec, gửi qua RS-485, và chỉ nhận phản hồi khớp serial, lệnh và epoch. Quirk của thiết bị (echo, nhiễu) xử lý ở đây, không lọt vào domain.'},
+ {k:'in',title:'Bộ số xác nhận, cột sẵn sàng',route:['dev','ser','ppump','main','pfsm'],label:'ACK status 0',set:{pfsm:'READY',dev:'Chờ bơm'},text:'Cả ba lệnh được chấp nhận. pump-fsm chuyển sang READY và bắt đầu đếm thời gian chờ bóp cò.'},
+ {k:'out',title:'Báo cho tài xế biết có thể đổ',route:['pfsm','main','pann','hik','loa'],label:'Effect::Announce(Ready)',text:'Thông báo đi qua port Announcer. adapter-hikvision phát bằng TwoWayAudio (G.711, đúng thời gian thực). Nếu loa lỗi thì chỉ ghi log, vòng điều khiển bơm không bị ảnh hưởng.'},
+ {k:'in',title:'Tài xế bóp cò',route:['dev','ser','ppump','main','pfsm'],label:'Poll: Đang bơm 1,8 L',set:{dev:'Đang bơm',pfsm:'PUMPING'},text:'main hỏi trạng thái mỗi giây qua PumpDriver. Cò bơm không có cảm biến riêng: ta chỉ biết qua việc trạng thái bộ số chuyển từ Chờ sang Bơm.'},
+ {k:'in',title:'Bơm xong',route:['dev','ser','ppump','main','pfsm'],label:'Poll: Kết thúc 3,07 L #49',set:{dev:'Kết thúc',pfsm:'LOCKING'},text:'Bộ số báo Kết thúc kèm số lít, số lần bơm. pump-fsm chuyển sang LOCKING và sinh hai effect: ghi giao dịch, rồi khóa lại.'},
+ {k:'out',title:'Ghi giao dịch',route:['pfsm','main','pstore','sql','db'],label:'Effect::Record(sale)',text:'SalesStore là port, hiện cài bằng SQLite. Muốn đẩy lên cloud sau này thì thêm adapter, lõi không đổi.'},
+ {k:'out',title:'Khóa lại, luôn luôn',route:['pfsm','main','ppump','ser','dev'],label:'Effect::Send(0x02 OFF)',set:{pfsm:'LOCKED',dev:'Chờ bơm'},text:'Sau mọi kết quả đều khóa lại. Đây là nguyên tắc "ưu tiên khóa". Lượt đổ kết thúc, hệ thống về LOCKED chờ tài xế kế tiếp.'}
+]},
+{id:'s2',tab:'2. Mở khóa nhưng không ai bơm',init:{pair:'Idle',pfsm:'READY',dev:'Chờ bơm'},steps:[
+ {k:'in',title:'Đồng hồ cũng là một port',route:['pclk','main'],label:'Clock::now_ms()',text:'Cột đã mở khóa (READY). Thời gian đi vào qua port Clock. Lõi không gọi sleep hay Instant::now, nên khi test có thể tua đồng hồ giả thay vì chờ thật.'},
+ {k:'in',title:'20 giây trôi qua mà chưa bóp cò',route:['main','pfsm'],label:'Event::Tick(+20 000 ms)',text:'main đưa mốc thời gian vào pump-fsm như một Event bình thường. Test chỉ cần gọi handle(Tick(20000)).'},
+ {k:'out',title:'Nhắc tài xế một lần',route:['pfsm','main','pann','hik','loa'],label:'Effect::Announce(Idle)',text:'Nhắc qua loa. Trạng thái vẫn là READY, và chỉ nhắc một lần.'},
+ {k:'in',title:'Đủ 60 giây, hết hạn',route:['pclk','main','pfsm'],label:'Event::Tick(+60 000 ms)',set:{pfsm:'LOCKING'},text:'pump-fsm không còn chờ nữa: chuyển sang LOCKING và ghi nhận kết quả timed_out.'},
+ {k:'out',title:'Khóa cột lại',route:['pfsm','main','ppump','ser','dev'],label:'Effect::Send(0x02 OFF)',set:{pfsm:'LOCKED'},text:'Lệnh khóa đi xuống bộ số. Cột về LOCKED, tài xế phải xác thực lại từ đầu.'},
+ {k:'out',title:'Báo hết thời gian',route:['pfsm','main','pann','hik','loa'],label:'Effect::Announce(Timeout)',text:'Thông báo cuối cùng cho tài xế. Mọi mốc 20 s và 60 s đều do FSM quyết định, adapter chỉ phát tiếng.'}
+]},
+{id:'s3',tab:'3. Mở khóa thất bại',init:{pair:'Idle',pfsm:'ENABLING',dev:'Khởi động'},steps:[
+ {k:'out',title:'Gửi chuỗi lệnh mở khóa',route:['pfsm','main','ppump','ser','dev'],label:'Effect::Send(0x01,0x02,0x03)',text:'Giống luồng bình thường: pump-fsm đang ở ENABLING và chờ bộ số xác nhận.'},
+ {k:'in',title:'Bộ số từ chối lệnh 0x03',route:['dev','ser','ppump','main','pfsm'],label:'ACK 0x03 · status 3',text:'adapter kiểm tra phản hồi khớp serial, lệnh, epoch rồi chuyển thành Event::CommandRejected. Lõi không phải đọc byte nào.'},
+ {k:'out',title:'Hoàn nguyên bằng 0x02 OFF',route:['pfsm','main','ppump','ser','dev'],label:'Effect::Send(0x02 OFF)',set:{pfsm:'LOCKING'},text:'Mở khóa dở dang thì phải đóng lại ngay. Không có trạng thái "nửa mở".'},
+ {k:'out',title:'Báo lỗi cho tài xế và ghi enable_failed',route:['pfsm','main','pann','hik','loa'],label:'Effect::Announce(Error)',set:{pfsm:'LOCKED',dev:'Chờ bơm'},text:'Khóa thành công nên về LOCKED. Tài xế được báo để thử lại. Giao dịch ghi enable_failed phục vụ truy vết.'},
+ {k:'in',title:'Nhánh xấu nhất: khóa cũng thất bại',route:['dev','ser','ppump','main','pfsm'],label:'Lỗi: không có phản hồi',set:{pfsm:'FAULTED'},text:'Nếu cả lệnh khóa không được xác nhận, pump-fsm vào FAULTED: cảnh báo và chờ Retry, không tự mở khóa. Cần dùng nút dừng an toàn tại trụ.'}
+]},
+{id:'s4',tab:'4. Bơm ngoài hệ thống',init:{pair:'Idle',pfsm:'LOCKED',dev:'Chờ bơm'},steps:[
+ {k:'in',title:'Có người bơm khi cột đang khóa',route:['dev','ser','ppump','main','pfsm'],label:'Poll: Đang bơm (khi LOCKED)',set:{dev:'Đang bơm'},text:'Ví dụ bộ số vừa khởi động lại về chế độ thủ công, hoặc ai đó bóp cò khi cột chưa được mở. pump-fsm đang LOCKED mà thấy trạng thái Bơm: bất thường.'},
+ {k:'out',title:'Giành lại quyền điều khiển, khóa lại',route:['pfsm','main','ppump','ser','dev'],label:'Send(0x01 ON → 0x02 OFF)',set:{pfsm:'LOCKING'},text:'Lệnh khóa luôn gửi 0x01 ON trước 0x02 OFF để khóa được cả khi bộ số đang ở chế độ thủ công.'},
+ {k:'out',title:'Cảnh báo',route:['pfsm','main','pann','hik','loa'],label:'Alert: bơm ngoài hệ thống',set:{pfsm:'LOCKED',dev:'Chờ bơm'},text:'Hệ thống không bao giờ im lặng khi phát hiện bơm ngoài luồng: vừa khóa lại vừa cảnh báo.'}
+]},
+{id:'s5',tab:'5. Xác thực bị từ chối',init:{pair:'Idle',pfsm:'LOCKED',dev:'Chờ bơm'},steps:[
+ {k:'in',title:'Máy chấm công báo thẻ hợp lệ',route:['term','hik','pid','main'],label:'Credential{Card, id=0xAB12…}',text:'Máy chấm công báo "thẻ hợp lệ" (5/1). Nhưng đó chỉ là kết luận của một thiết bị bên ngoài, hệ thống chưa tin ngay.'},
+ {k:'out',title:'Đối chiếu với dữ liệu cục bộ',route:['main','pdir','sql','db'],label:'resolve(Card 0xAB12…)',text:'main hỏi Directory xem thẻ này thuộc người hoặc xe nào trong dữ liệu của chính mình.'},
+ {k:'in',title:'Không tìm thấy',route:['db','sql','pdir','main'],label:'Unknown',text:'Dữ liệu cục bộ không có thẻ này (ví dụ thẻ vừa bị xóa khỏi hệ thống nhưng chưa xóa trên máy chấm công). Cũng xảy ra khi không đọc được dữ liệu: hệ thống từ chối thay vì cho qua.'},
+ {k:'in',title:'access-policy từ chối',route:['main','policy','main'],label:'Verdict::Reject(Unknown)',text:'Các lý do từ chối: Unknown (không có), WrongKind (thẻ tài xế quẹt như thẻ xe), Expired (hết hạn), Blocked (bị cấm), DirectoryError (không đọc được dữ liệu).'},
+ {k:'in',title:'pairing-fsm nhận kết quả từ chối',route:['main','pair'],label:'Event::Rejected(Unknown)',text:'Phiên ghép vẫn ở Idle, không có gì được lưu lại. Từ chối cũng là một Event, không phải ngoại lệ.'},
+ {k:'out',title:'Báo cho người đứng trước máy',route:['pair','main','pann','hik','loa'],label:'Effect::Announce(Rejected)',text:'pairing-fsm trả Effect báo từ chối và ghi log lý do. Cột bơm vẫn LOCKED suốt quá trình, không có lệnh nào được gửi xuống bộ số.'}
+]},
+{id:'s6',graph:'sync',tab:'6. Đồng bộ từ cloud về máy chấm công',init:{sfsm:'Idle'},steps:[
+ {k:'in',title:'Đến giờ kiểm tra thay đổi',route:['pclk','main'],label:'Clock::now_ms()',text:'Việc đồng bộ chạy theo nhịp (ví dụ mỗi 60 giây). Thời gian vào qua port Clock như mọi luồng khác, nên test được bằng đồng hồ giả.'},
+ {k:'in',title:'sync-fsm quyết định kéo',route:['main','sfsm','main'],label:'Tick → Effect::Pull(since=4812)',set:{sfsm:'Pulling'},text:'main đưa Tick vào sync-fsm. FSM chuyển Idle → Pulling và trả Effect "kéo các thay đổi kể từ cursor 4812". Cursor là mốc đã đồng bộ tới đâu, lưu trong DB cục bộ.'},
+ {k:'out',title:'Kéo thay đổi từ cloud',route:['main','pmds','cadp','cloud'],label:'GET /changes?since=4812',text:'adapter-cloud-http cài port MasterDataSource. Việc xác thực, TLS, token và retry mạng nằm hết ở adapter. Lõi chỉ nói "cho tôi thay đổi từ cursor này".'},
+ {k:'in',title:'Cloud trả về danh sách thay đổi',route:['cloud','cadp','pmds','main'],label:'Changes ×3 (v4813..4815)',text:'Mỗi thay đổi có version tăng dần: thêm hoặc sửa tài xế, xe, thẻ, ảnh mặt, hoặc thu hồi. Adapter dịch sang kiểu của hệ thống (Change), main không biết định dạng của cloud.'},
+ {k:'out',title:'Ghi vào dữ liệu cục bộ trong MỘT giao dịch',route:['main','prepo','sql','db'],label:'apply(changes) + cursor=4815',text:'Một giao dịch SQLite làm cả ba việc: áp thay đổi vào party và credential, đánh dấu "cần đẩy xuống máy chấm công" (terminal_sync = pending), và dời cursor. Lỗi giữa chừng thì không dời cursor, lần sau kéo lại. Áp lại an toàn vì so version. Từ lúc này Directory đã dùng dữ liệu mới.'},
+ {k:'in',title:'Lập kế hoạch đẩy xuống máy',route:['db','sql','prepo','main','plan','main'],label:'pending → plan → 5 lệnh',text:'main đọc các bản ghi đang chờ đẩy rồi đưa cho sync-planner (hàm thuần). Nó trả danh sách lệnh theo đúng thứ tự: thêm người trước, rồi thẻ, rồi mặt. Xóa thì ngược lại: thẻ và mặt trước, rồi người.'},
+ {k:'in',title:'sync-fsm chuyển sang đẩy',route:['main','sfsm','main'],label:'Planned → Effect::Apply(5 lệnh)',set:{sfsm:'Pushing'},text:'Pulling → Pushing. FSM chỉ trả Effect "thực hiện các lệnh này", không tự gọi máy chấm công.'},
+ {k:'out',title:'Chạy CRUD trên máy chấm công',route:['main','ptad','hik','term'],label:'UserInfo/SetUp · CardInfo/SetUp · FDSetUp',text:'adapter-hikvision cài port TerminalAdmin, gọi ISAPI: UserInfo/SetUp (người), CardInfo/SetUp (thẻ), FDSetUp (ảnh mặt). Mỗi lệnh là upsert nên làm lại nhiều lần không hại.'},
+ {k:'in',title:'Máy chấm công xác nhận',route:['term','hik','ptad','main'],label:'OK ×5',text:'adapter kiểm tra phản hồi từng lệnh và trả kết quả có kiểu về cho main. Lỗi từng lệnh được báo riêng, không gộp.'},
+ {k:'out',title:'Ghi nhận đã đồng bộ',route:['main','prepo','sql','db'],label:'mark_synced(v4815)',set:{sfsm:'Synced'},text:'terminal_sync chuyển pending → synced, ghi version đã đẩy. sync-fsm vào Synced, rồi về Idle ở nhịp tiếp theo. Kết quả cũng có thể báo ngược lên cloud qua outbox.'}
+]},
+{id:'s7',graph:'sync',tab:'7. Máy chấm công offline, thử lại',init:{sfsm:'Pushing'},steps:[
+ {k:'out',title:'Đẩy lệnh xuống máy',route:['main','ptad','hik','term'],label:'UserInfo/SetUp',text:'Đang ở trạng thái Pushing. main thực hiện lệnh đầu tiên.'},
+ {k:'in',title:'Máy không trả lời',route:['term','hik','ptad','main'],label:'Lỗi: Timeout',text:'Máy chấm công đang tắt hoặc mất mạng. adapter không đoán, chỉ trả về lỗi có kiểu (Timeout). Chính sách xử lý nằm ở lõi.'},
+ {k:'in',title:'sync-fsm lùi lịch thử lại',route:['main','sfsm','main'],label:'ApplyFailed → ScheduleRetry(+30 s)',set:{sfsm:'Failed'},text:'FSM vào Failed và trả Effect hẹn thử lại sau 30 giây (backoff tăng dần). Không có gì bị mất: dữ liệu vẫn chờ đẩy.'},
+ {k:'out',title:'Ghi lại để không mất khi khởi động lại',route:['main','prepo','sql','db'],label:'attempts=1, next_attempt=+30 s',text:'Số lần thử và thời điểm thử lại được lưu vào terminal_sync. Dữ liệu cục bộ không bị ảnh hưởng: Directory vẫn dùng dữ liệu mới nhất, hệ thống vẫn xác thực tài xế và xe bình thường trong lúc máy chấm công chưa được cập nhật.'},
+ {k:'in',title:'Đến hạn, thử lại',route:['pclk','main','sfsm','main'],label:'Tick(+30 s) → Apply lại',set:{sfsm:'Pushing'},text:'Nhịp thời gian đưa Tick vào FSM, FSM chuyển Failed → Pushing và yêu cầu làm lại. Các lệnh upsert idempotent nên làm lại an toàn.'},
+ {k:'out',title:'Lần này thành công',route:['main','ptad','hik','term'],label:'UserInfo/SetUp',text:'Máy đã bật lại và nhận lệnh.'},
+ {k:'in',title:'Hoàn tất',route:['term','hik','ptad','main','sfsm','main'],label:'OK → Applied',set:{sfsm:'Synced'},text:'Sau khi tất cả lệnh thành công thì ghi mark_synced và FSM vào Synced. Nếu quá số lần thử tối đa thì dòng chuyển sang cảnh báo để người vận hành xử lý, không tự bỏ.'}
+]},
+{id:'s8',graph:'sync',tab:'8. Thu hồi thẻ',init:{sfsm:'Idle'},steps:[
+ {k:'in',title:'Cloud báo thu hồi một thẻ',route:['cloud','cadp','pmds','main'],label:'Change: card 3862… revoked',set:{sfsm:'Pulling'},text:'Ví dụ thẻ bị mất. Cloud ghi nhận và đưa vào danh sách thay đổi ở lần kéo kế tiếp.'},
+ {k:'out',title:'Có hiệu lực NGAY ở dữ liệu cục bộ',route:['main','prepo','sql','db'],label:'credential.status = revoked',text:'Đây là điểm quan trọng: ngay khi ghi vào DB cục bộ, Directory đã trả "bị thu hồi" và access-policy từ chối (Reject(Blocked)). Máy chấm công có thể vẫn còn thẻ đó vài giây, nhưng hệ thống không còn mở khóa cột bơm cho thẻ này. Dữ liệu cục bộ là nguồn sự thật, máy chấm công chỉ là bản sao.'},
+ {k:'in',title:'Lập kế hoạch xóa',route:['main','plan','main'],label:'plan → [DeleteCard]',set:{sfsm:'Pushing'},text:'sync-planner sinh lệnh xóa thẻ khỏi máy. Chỉ xóa thẻ, không xóa người vì tài xế vẫn còn hiệu lực với mặt hoặc thẻ khác.'},
+ {k:'out',title:'Xóa thẻ trên máy chấm công',route:['main','ptad','hik','term'],label:'CardInfo/Delete (PUT)',text:'Theo tài liệu của hãng, xóa dùng PUT chứ không phải DELETE, và chậm: nên đặt timeout 60 giây cho lệnh này.'},
+ {k:'in',title:'Máy xác nhận đã xóa',route:['term','hik','ptad','main'],label:'OK',text:'Thẻ không còn trên máy.'},
+ {k:'out',title:'Ghi nhận đã đồng bộ',route:['main','prepo','sql','db'],label:'mark_synced',set:{sfsm:'Synced'},text:'Xong. Nếu bước xóa trên máy thất bại thì quay lại luồng 7 (thử lại), và trong lúc đó thẻ vẫn bị từ chối nhờ dữ liệu cục bộ.'}
+]},
+{id:'s9',graph:'topo',tab:'9. Khởi động: lấy cấu hình trạm từ server',init:{tplan:'Idle'},steps:[
+ {k:'out',title:'Đọc cấu hình đã lưu lần trước',route:['main','prepo','sql','db'],label:'load pump · sensor · terminal',text:'Khởi động: đọc cấu hình trạm đã lưu (nếu có). Chưa có gì đã lưu và chưa có mạng thì CHỜ: thử lại theo backoff, ghi log rõ, chưa chạy trụ nào. Cấu hình cục bộ chỉ có địa chỉ server, mã trạm, token, thư mục dữ liệu.'},
+ {k:'out',title:'Hỏi server cấu hình mới nhất',route:['main','pmds','cadp','cloud'],label:'GET /station/topology',text:'Cấu hình trạm KHÔNG nằm trong file cố định: trụ nào, cảm biến nào, máy chấm công nào đều lấy từ server, đi cùng luồng đồng bộ danh mục (cùng version và cursor).'},
+ {k:'in',title:'Server gửi cấu hình về',route:['cloud','cadp','pmds','main'],label:'pump ×3 · sensor ×3 · terminal ×3',text:'Ba phần cho mỗi trụ: thông tin trụ (tên, bật hay tắt), cảm biến (serial, cổng COM, baud, do người vận hành quy hoạch trên server), máy chấm công (IP tĩnh, tài khoản, mật khẩu gửi kèm vì chạy mạng LAN).'},
+ {k:'in',title:'Kiểm tra trước khi áp',route:['main','tplan','main'],label:'validate(topology) → 0 lỗi',text:'topology-planner là hàm thuần: từ chối cả bản nếu trụ thiếu cảm biến hoặc máy chấm công, trùng serial cảm biến, hai trụ dùng chung một máy chấm công, IP hoặc cổng sai. Lỗi thì giữ bản cũ đang chạy, không áp nửa vời.'},
+ {k:'out',title:'Ghi vào dữ liệu cục bộ',route:['main','prepo','sql','db'],label:'apply topology + cursor (1 giao dịch)',text:'Một giao dịch: áp pump, sensor, terminal và dời cursor. Máy cục bộ KHÔNG có đường sửa các bảng này, chỉ lần áp từ đồng bộ mới ghi được. Xem nhanh bằng view station_config (không có mật khẩu) và station_config_issues (rỗng là tốt).'},
+ {k:'in',title:'So khớp mong muốn với đang chạy',route:['main','tplan','main'],label:'plan(mong muốn 3, đang chạy 0) → Start ×3',set:{tplan:'Planned'},text:'Mong muốn có 3 trụ bật, đang chạy 0, nên kế hoạch là bật 3 trụ. Lõi chỉ trả danh sách hành động, việc mở cổng và nối máy là của edge-service.'},
+ {k:'out',title:'Mở cổng COM của từng cảm biến',route:['main','ppump','ser','devs'],label:'open COM7 · COM8 · COM9 (9600 8N1)',text:'Cổng COM lấy từ cấu hình server, mỗi trụ một cổng riêng, cố định; máy cục bộ không tự dò và không kiểm tra lại serial bộ số. Mỗi trụ một task, mỗi task một cổng.'},
+ {k:'out',title:'Nối máy chấm công của từng trụ',route:['main','pid','hik','terms'],label:'alertStream T1 · T2 · T3',text:'Mỗi trụ một luồng alertStream, dùng IP và mật khẩu do server cấp. Event của máy nào được đưa về đúng trụ của máy đó. Tài xế và xe không gắn với trụ: bơm ở trụ nào cũng được, trụ chỉ ghi lại trong phiên để thống kê.'},
+ {k:'in',title:'Cả 3 trụ sẵn sàng',route:['terms','hik','pid','main','tplan'],label:'đã nối 3/3',set:{tplan:'Running'},text:'topology-planner ghi nhận đang chạy khớp mong muốn. Từ đây mỗi trụ chạy như các luồng 1 đến 5, độc lập nhau.'}
+]},
+{id:'s10',graph:'topo',tab:'10. Server tắt một trụ khi đang chạy',init:{tplan:'Running'},steps:[
+ {k:'in',title:'Server báo tắt trụ 2',route:['cloud','cadp','pmds','main'],label:'Change: pump 2 enabled=false',text:'Bật, tắt trụ là một thay đổi cấu hình như mọi thay đổi khác, đến qua nhịp đồng bộ.'},
+ {k:'in',title:'Kiểm tra trước khi áp',route:['main','tplan','main'],label:'validate → 0 lỗi',text:'Vẫn kiểm tra trước. Tắt một trụ là hợp lệ.'},
+ {k:'out',title:'Ghi vào dữ liệu cục bộ',route:['main','prepo','sql','db'],label:'apply (version 77)',text:'Dữ liệu cục bộ đã có pump.enabled = 0, nhưng task của trụ 2 vẫn đang chạy cho tới khi dừng an toàn.'},
+ {k:'in',title:'Quyết định: dừng khi đã khóa',route:['main','tplan','main'],label:'plan(2 bật, 3 chạy) → Stop(trụ 2) khi đã khóa',set:{tplan:'Draining'},text:'Quy tắc an toàn: thay đổi chỉ có hiệu lực khi trụ đã khóa. Không dừng một trụ đang bơm giữa chừng. topology-planner chuyển sang Draining (đang chờ).'},
+ {k:'in',title:'Trụ 2 đang bơm: chờ',route:['devs','ser','ppump','main'],label:'Poll trụ 2: Đang bơm',text:'Một tài xế đang đổ ở trụ 2. Hệ thống để lượt đổ kết thúc bình thường rồi mới dừng. Các trụ khác không bị ảnh hưởng.'},
+ {k:'in',title:'Trụ 2 xong và đã khóa',route:['devs','ser','ppump','main'],label:'Poll trụ 2: Kết thúc → đã khóa',text:'pump-fsm khóa lại sau lượt đổ như luồng 1. Giờ trụ 2 an toàn để dừng.'},
+ {k:'out',title:'Đóng cổng COM của trụ 2',route:['main','ppump','ser','devs'],label:'close COM8',text:'Chỉ đóng cổng của trụ 2, hai trụ còn lại vẫn chạy.'},
+ {k:'out',title:'Đóng luồng máy chấm công T2',route:['main','pid','hik','terms'],label:'đóng alertStream T2',text:'Dừng nghe event của T2.'},
+ {k:'in',title:'Khớp lại mong muốn',route:['main','tplan','main'],label:'Stopped(trụ 2) → khớp 2/2',set:{tplan:'Running'},text:'Đang chạy 2 trụ, khớp với mong muốn.'},
+ {k:'out',title:'Báo ngược cho server',route:['main','prepo','sql','db'],label:'topology.applied v77 → outbox',text:'Kết quả áp cấu hình (kèm version) vào outbox, một task riêng đẩy lên server. Thêm trụ thứ 4 là ngược lại: server thêm pump, sensor, terminal, hệ thống tự bật, không sửa code hay file cấu hình.'}
+]},
+{id:'deps',tab:'Hướng phụ thuộc: ai được gọi ai',deps:true}
+];
+
+/* ---------- trạng thái hiển thị ---------- */
+let cur=null,idx=-1,runId=0,playing=false,view={};
+function applyState(s){view={...view,...s};for(const k in s)setBadge(k,s[k])}
+function stateBefore(i){let s={...cur.init};for(let j=0;j<i;j++)Object.assign(s,cur.steps[j].set||{});return s}
+function clearHot(){document.querySelectorAll('.node.hot').forEach(n=>n.classList.remove('hot'));for(const k in edgeEl){edgeEl[k].classList.remove('on');edgeEl[k].style.stroke=''}}
+function hot(ids,col){ids.forEach(id=>{nodeEl[id].style.setProperty('--hotc',col);nodeEl[id].classList.add('hot')})}
+
+/* ---------- chạy một bước ---------- */
+async function animateStep(i,my){
+  const st=cur.steps[i],col=cssv(KC[st.k]);
+  clearHot();setLabel(st.label,col);pk.setAttribute('opacity',1);
+  const r=st.route;
+  const p0=anchor(r[0],r[1]);place(p0.x,p0.y);hot([r[0]],col);
+  for(let h=0;h<r.length-1;h++){
+    const a=r[h],b=r[h+1],p=anchor(a,b),q=anchor(b,a);
+    const hk=(['term','loa','dev','db'].includes(a)||['term','loa','dev','db'].includes(b))?cssv(KC.io):col;
+    pkC.setAttribute('fill',hk);pkR.setAttribute('stroke',hk);
+    const e=edgeEl[ek(a,b)];if(e){e.classList.add('on');e.style.stroke=hk}
+    hot([a,b],hk);
+    const dist=Math.hypot(q.x-p.x,q.y-p.y),dur=300+dist*1.0,t0=vt;
+    while(vt-t0<dur){
+      if(my!==runId)return false;
+      const f=Math.min(1,(vt-t0)/dur),ef=f<.5?2*f*f:1-Math.pow(-2*f+2,2)/2;
+      place(p.x+(q.x-p.x)*ef,p.y+(q.y-p.y)*ef);await nextFrame();
+    }
+    place(q.x,q.y);await sleep(110);if(my!==runId)return false;
+  }
+  if(st.set)applyState(st.set);
+  await sleep(250);return my===runId;
+}
+function showCaption(i){
+  const st=cur.steps[i];
+  $('#capTag').textContent=KN[st.k];$('#capTag').style.background=cssv(KC[st.k]);
+  $('#cap').style.borderLeftColor=cssv(KC[st.k]);
+  $('#capT').textContent=(i+1)+'. '+st.title;$('#capP').textContent=st.text;
+}
+function markList(i){document.querySelectorAll('#steps li').forEach((li,j)=>{li.classList.toggle('on',j===i);li.classList.toggle('done',j<i)});
+  $('#prog').style.width=(i<0?0:(i+1)/cur.steps.length*100)+'%';$('#count').textContent=i<0?'':`bước ${i+1}/${cur.steps.length}`}
+function setPlayLabel(){const b=$('#bPlay');if(playing&&!paused)b.textContent='⏸ Tạm dừng';else if(playing&&paused)b.textContent='▶ Tiếp tục';else b.textContent=idx>=cur.steps.length-1?'↻ Chạy lại':(idx<0?'▶ Chạy':'▶ Chạy tiếp')}
+
+async function stepTo(i,continuous){
+  const my=++runId;paused=false;playing=!!continuous;
+  clearHot();pk.setAttribute('opacity',0);
+  applyState(stateBefore(i));idx=i;showCaption(i);markList(i);setPlayLabel();
+  let ok=await animateStep(i,my);
+  if(!ok)return;
+  if(continuous&&i<cur.steps.length-1){await sleep(500);if(my!==runId)return;return stepTo(i+1,true)}
+  playing=false;paused=false;pk.setAttribute('opacity',0);clearHot();setPlayLabel();
+}
+function reset(){
+  runId++;playing=false;paused=false;idx=-1;clearHot();pk.setAttribute('opacity',0);
+  applyState(cur.init);markList(-1);setPlayLabel();
+  $('#capTag').textContent='Sẵn sàng';$('#capTag').style.background=cssv('--io');$('#cap').style.borderLeftColor=cssv('--io');
+  $('#capT').textContent='Bấm ▶ Chạy để bắt đầu';$('#capP').textContent='Thông điệp luôn đi theo các đường nối giữa các module, không có đường tắt.';
+}
+
+/* ---------- tab hướng phụ thuộc ---------- */
+function drawDeps(){
+  gDeps.innerHTML='';
+  const arrowDefs=el('defs',{},gDeps);
+  [['okA','--ok'],['noA','--bad']].forEach(([id,c])=>{const m=el('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},arrowDefs);el('path',{d:'M0 0L10 5L0 10z',fill:cssv(c)},m)});
+  const ok=[['hik','pid','cài'],['hik','pann','cài'],['ser','ppump','cài'],['sql','pstore','cài'],['sql','pdir','cài'],['ser','cod','dùng'],
+   ['main','pdir','dùng'],['main','policy','dùng'],['policy','core','dùng'],
+   ['main','pid','dùng'],['main','pann','dùng'],['main','ppump','dùng'],['main','pclk','dùng'],['main','pstore','dùng'],
+   ['main','pair','dùng'],['main','pfsm','dùng'],['pair','core','dùng'],['pfsm','core','dùng']];
+  ok.forEach(([a,b,t])=>{const p=anchor(a,b),q=anchor(b,a);
+    el('path',{class:'dep ok',d:`M${p.x} ${p.y}L${q.x} ${q.y}`,'stroke-width':3,fill:'none','marker-end':'url(#okA)'},gDeps)});
+  const bad=[['hik','ser'],['ser','sql']];
+  bad.forEach(([a,b])=>{const A=N[a],B=N[b];const x=A.x+A.w/2+(a==='ser'?30:0),y1=A.y+A.h,y2=B.y;
+    const f=A.y<B.y?[y1,y2]:[A.y,B.y+B.h];
+    el('path',{class:'dep no',d:`M${x} ${f[0]}L${x} ${f[1]}`,'stroke-width':3,fill:'none'},gDeps);
+    const m=el('text',{class:'xmark',x,y:(f[0]+f[1])/2+8},gDeps);m.textContent='✕'});
+  // domain không được dùng port/adapter: gạch chéo giữa pfsm và main-side
+  const t1=el('text',{class:'dlabel',x:1045,y:520,fill:cssv('--bad')},gDeps);t1.textContent='';
+}
+function showDeps(on){gDeps.style.display=on?'':'none';gEdges.style.opacity=on?.25:1;if(on)drawDeps()}
+function depsCaption(){
+  $('#ctrl').style.display='none';$('#steps').parentElement.style.display='none';
+  $('#capTag').textContent='Quy tắc phụ thuộc';$('#capTag').style.background=cssv('--ok');$('#cap').style.borderLeftColor=cssv('--ok');
+  $('#capT').textContent='Mũi tên xanh là được phép, nét đứt đỏ ✕ là cấm';
+  $('#capP').innerHTML='<b>Adapter → Port</b>: adapter cài đặt port. <b>main → Port và FSM</b>: main chỉ dùng port, không dùng adapter trực tiếp. <b>FSM → station-core</b>: lõi chỉ biết kiểu của chính nó. <b>Adapter ✕ Adapter</b>: <code>adapter-hikvision</code> không gọi <code>adapter-montech-serial</code>, muốn phối hợp thì qua main. Lõi (pairing-fsm, pump-fsm) <b>không có mũi tên nào đi ra</b> tới port hay adapter, chỉ trả Effect.';
+}
+
+/* ---------- chọn tab ---------- */
+function selectScen(id){
+  if(selId){nodeEl[selId].classList.remove('sel');for(const k in edgeEl)edgeEl[k].classList.remove('conn');selId=null;pop.hidden=true}
+  runId++;playing=false;paused=false;clearHot();pk.setAttribute('opacity',0);
+  cur=SCEN.find(s=>s.id===id);
+  const want=cur.graph||'main';
+  if(want!==curGraph)buildGraph(GRAPHS[want],want);
+  document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.id===id));
+  if(cur.deps){applyState({pair:'Idle',pfsm:'LOCKED',dev:'Chờ bơm'});$('.legend').style.display='none';showDeps(true);depsCaption();return}
+  $('.legend').style.display='';
+  showDeps(false);$('#ctrl').style.display='';$('#steps').parentElement.style.display='';
+  const ol=$('#steps');ol.innerHTML='';
+  cur.steps.forEach((s,i)=>{const li=document.createElement('li');li.innerHTML=`<b>${i+1}</b><span>${s.title}</span>`;li.onclick=()=>{stopAuto();stepTo(i,false)};ol.appendChild(li)});
+  view={};reset();
+}
+/* ---------- tự chạy liên tục tất cả các luồng ---------- */
+let auto=false,autoId=0;
+function autoUI(){
+  $('#bAuto').textContent='⟳ Tự chạy: '+(auto?'Bật':'Tắt');
+  $('#autobar').classList.toggle('on',auto);
+  $('#autoTxt').textContent=auto?'Đang tự chạy lần lượt các luồng. Bấm bất kỳ nút, tab hoặc bước nào để tự điều khiển.':'Đang ở chế độ tự điều khiển. Bấm "Tự chạy: Tắt" để máy tự chạy lại tất cả luồng.';
+}
+function stopAuto(){if(!auto)return;auto=false;autoId++;autoUI()}
+async function startAuto(){
+  const my=++autoId;auto=true;autoUI();
+  const order=['s1','s2','s3','s4','s5','s6','s7','s8','s9','s10','deps'];
+  while(auto&&my===autoId){
+    for(const id of order){
+      if(!auto||my!==autoId)return;
+      selectScen(id);                       // selectScen không tắt auto, chỉ tab do người dùng bấm mới tắt
+      if(cur.deps){await sleep(8000)}
+      else{await sleep(500);if(!auto||my!==autoId)return;await stepTo(0,true);if(!auto||my!==autoId)return;await sleep(3000)}
+    }
+  }
+}
+const tabs=$('#tabs');
+SCEN.forEach(s=>{const b=document.createElement('button');b.className='tab';b.dataset.id=s.id;b.textContent=s.tab;b.setAttribute('role','tab');b.onclick=()=>{stopAuto();selectScen(s.id)};tabs.appendChild(b)});
+
+$('#bPlay').onclick=()=>{
+  if(playing){paused=!paused;setPlayLabel();return}
+  stopAuto();stepTo(idx>=cur.steps.length-1?0:idx+1,true);
+};
+$('#bNext').onclick=()=>{stopAuto();if(idx<cur.steps.length-1)stepTo(idx+1,false)};
+$('#bPrev').onclick=()=>{stopAuto();if(idx>0)stepTo(idx-1,false);else reset()};
+$('#bReset').onclick=()=>{stopAuto();reset()};
+$('#bAuto').onclick=()=>{if(auto)stopAuto();else startAuto()};
+$('#bSpeed').onchange=e=>{speed=parseFloat(e.target.value)};
+
+selectScen('s1');
+setTimeout(()=>{if(!auto&&idx===-1)startAuto()},600);
+</script>
+</body>
+</html>

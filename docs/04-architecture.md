@@ -31,7 +31,7 @@ mất Internet. Đám mây chỉ nhận dữ liệu tổng hợp sau.
 ```text
 Thiết bị định danh   Mini Server (controller + FSM)        Bộ số cột bơm
        |  xe + tài xế            |                              |
-       |------------------------>| kiểm tra hợp lệ, hạn mức      |
+       |------------------------>| kiểm tra hợp lệ (Directory)   |
        |                         |--- RemoteControl ON --------->|
        |                         |--- SetLimit (ml) ------------>|
        |                         |--- AllowPump ---------------->|   FSM: Ready
@@ -48,28 +48,24 @@ Thiết bị định danh   Mini Server (controller + FSM)        Bộ số cộ
 
 ## 3. Các lớp trong code
 
+> **Đã thay bằng cấu trúc mới** (Ports and Adapters, 5 tầng): xem [`crates/README.md`](../crates/README.md) và
+> [`05-project-structure.md`](05-project-structure.md). Bản cũ (`montech-sim`, `controller.rs`...) đã xóa khỏi thư mục làm
+> việc, vẫn còn trong git (commit `f1ec61d`). Các mục 4 đến 6 bên dưới viết cho bản cũ, giữ lại làm tham khảo về mô hình chạy
+> và về hành vi thật của bộ số (mục 6 vẫn đúng).
+
 ```text
 crates/
-  montech-codec   LOGIC THUẦN   byte <-> lệnh/phản hồi có kiểu (không I/O)
-  pump-fsm        LOGIC THUẦN   (trạng thái, sự kiện) -> (trạng thái mới, hành động)
-  montech-sim     GIẢ LẬP       bộ số giả: nhận byte, trả byte (dùng để test, demo)
-  edge-service    VỎ I/O        transport -> link -> controller, nối codec + fsm
+  domain/    station-core, montech-codec, pairing-fsm, pump-fsm, access-policy, sync-fsm, sync-planner   (thuần)
+  ports/     station-ports                                                                               (trait)
+  adapters/  adapter-hikvision, adapter-montech-serial, adapter-sqlite, adapter-cloud-http               (thiết bị thật)
+  testing/   station-testkit                                                                             (bản giả)
+  app/       edge-service                                                                                (nối mọi thứ)
 ```
 
-Hướng phụ thuộc (mũi tên = "dùng"):
+Nguyên tắc: **lõi thuần ở giữa, I/O ở rìa.** Phụ thuộc chỉ trỏ vào trong: adapter → port ← lõi. Luật được ép bằng
+`scripts/check-deps.ps1`.
 
-```text
-edge-service ──▶ pump-fsm
-     │
-     ├────────▶ montech-codec ◀── montech-sim
-     └────────▶ montech-sim   (chỉ để chạy demo/test; bản thật dùng transport serial)
-```
-
-Nguyên tắc: **lõi thuần ở dưới, I/O ở trên.** `montech-codec` và `pump-fsm` không biết gì về
-serial, mạng, thời gian thực nên test bằng `cargo test` rất nhanh. `pump-fsm` không phụ thuộc
-`montech-codec`; `edge-service` làm bước phiên dịch giữa hai bên (`map_state` trong `controller.rs`).
-
-## 4. Mô hình chạy (Tokio)
+## 4. Mô hình chạy (Tokio, theo bản cũ)
 
 - Một **controller task** cho mỗi cột bơm. Vòng lặp `select!` chờ hai nguồn:
   - lệnh ủy quyền từ nơi khác (`mpsc::Receiver<Authorization>`),
@@ -114,7 +110,42 @@ lít, khoá duy nhất `(serial, số thứ tự)`) được liệt kê ở `doc
 
 Khi biết hành vi thật, sửa bộ giả lập trước rồi mới sửa FSM, và cập nhật test.
 
-## 7. Việc chưa làm (có chủ đích)
+## 7. Tên gọi của kiến trúc và thuật ngữ (để tìm đọc)
+
+Kiến trúc này là **Hexagonal Architecture**, còn gọi **Ports and Adapters** (Alistair Cockburn): lõi nghiệp vụ
+ở giữa, nói chuyện với bên ngoài qua **port** (`trait`), mỗi thiết bị hoặc dịch vụ thật là một **adapter** cài
+port đó. Phần lõi theo kiểu **Functional Core, Imperative Shell**: FSM và luật là hàm thuần, chỉ `edge-service`
+làm I/O.
+
+| Mẫu | Thể hiện trong dự án |
+|---|---|
+| Hexagonal / Ports and Adapters | port là trait (`IdentitySource`, `PumpDriver`, `Directory`...), adapter cài port |
+| Clean Architecture / Onion | phụ thuộc chỉ trỏ vào trong, lõi không biết I/O |
+| Dependency Inversion (chữ D trong SOLID) | lõi và adapter cùng phụ thuộc vào trait, không phụ thuộc nhau |
+| Functional Core, Imperative Shell | FSM và `access-policy` thuần; `edge-service` làm I/O |
+| Composition Root | `edge-service` là nơi duy nhất nối adapter vào port |
+| Event / Effect | lõi nhận `Event`, trả `Effect`, main thực thi |
+| State Machine | mỗi quy trình là một FSM thuần |
+
+Không phải: microservices, kiến trúc nhiều tầng kiểu MVC, DDD đầy đủ.
+
+**Port** là một abstraction (trait): nói "cần làm được gì", không nói "làm thế nào". Đáng dùng khi có từ hai cách
+cài đặt trở lên (thật và giả để test) hoặc thiết bị có thể đổi.
+
+**Nhận diện và hợp lệ là hai việc riêng.** Máy chấm công chỉ báo *cách xác thực và mã số* (`Credential`), không
+báo vai trò. `Directory` (port, đọc dữ liệu cục bộ) trả `Person { kind: Driver | Vehicle, ... }`, đó là nơi
+duy nhất quyết định tài xế hay xe. `access-policy` (hàm thuần) nhận `Person` rồi trả `Accept` hoặc
+`Reject(lý do)` (`Unknown`, `WrongKind`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`). Lượng xăng không
+giới hạn nên không có luật hạn mức. Không đọc được dữ liệu thì từ chối. Thiết kế dữ liệu, outbox và auth log: `docs/07-local-data.md`.
+
+Trình tự: `Credential` → `Directory.resolve` → `access-policy.check` → `pairing-fsm` → `Authorize`.
+
+Từ khóa tìm đọc: "Hexagonal Architecture Cockburn", "Ports and Adapters", "Functional Core, Imperative Shell"
+(Gary Bernhardt), "Dependency Inversion Principle", "Clean Architecture Robert C. Martin".
+
+Bản có hoạt ảnh các luồng và mô tả từng module: `docs/architecture.html`.
+
+## 8. Việc chưa làm (có chủ đích)
 
 Cổng serial thật, SQLite, đồng bộ cloud, API, nhận sự kiện định danh, nhiều cột bơm, cấu hình từ file,
 log có cấu trúc, chạy như service. Thứ tự và cách làm: `docs/00-learning-path.md` (GĐ5-GĐ7).

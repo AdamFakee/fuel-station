@@ -1,115 +1,113 @@
-# Cấu trúc dự án, quy ước và quy trình làm việc
+# Cấu trúc dự án và quy trình làm việc
 
 ## 1. Cây thư mục
 
 ```text
 fuel-station/
-├── Cargo.toml              Workspace gốc: liệt kê crate, phiên bản dùng chung, dependency chung
-├── Cargo.lock              Khoá phiên bản thư viện (commit vào git)
-├── rust-toolchain.toml     Ghim toolchain "stable" + rustfmt, clippy, rust-src
-├── rustfmt.toml            Quy ước định dạng (max_width = 100)
-├── .editorconfig           Quy ước soạn thảo (utf-8, xuống dòng, thụt lề)
-├── .gitignore
-├── .vscode/                Cấu hình cho Antigravity / VS Code (rust-analyzer chạy clippy khi lưu)
-├── README.md               Cổng vào: cách chạy, bản đồ thư mục
+├── Cargo.toml              Workspace: danh sách crate, version, lint dùng chung, thư viện dùng chung
+├── Cargo.lock              Khóa phiên bản thư viện (commit)
+├── rust-toolchain.toml     Ghim toolchain "stable" + rustfmt, clippy
+├── rustfmt.toml            Định dạng (max_width = 100)
+├── clippy.toml             Thiết lập clippy mặc định (lessons, sandbox)
+├── .editorconfig  .gitignore  .vscode/
+├── README.md               Cổng vào
 │
-├── crates/                 MÃ CHẠY THẬT của dự án (mỗi thư mục con là một crate)
-│   ├── montech-codec/      Lớp 1, logic thuần: byte <-> lệnh/phản hồi Montech
-│   ├── pump-fsm/           Lớp 1, logic thuần: máy trạng thái một cột bơm
-│   ├── montech-sim/        Công cụ: bộ số giả lập để phát triển và test
-│   └── edge-service/       Lớp 2, vỏ I/O: service chạy trên Mini Server (transport, link, controller)
-│       ├── src/            lib.rs + transport.rs + link.rs + controller.rs + main.rs (demo)
-│       └── tests/          Test tích hợp (flow.rs)
+├── crates/                 MÃ CHẠY THẬT, chia 5 tầng. Đọc crates/README.md trước.
+│   ├── domain/             Lõi thuần
+│   │   ├── station-core/       kiểu chung + nền tảng lỗi/đơn vị/định danh (PumpId, SensorSerial...)   (ĐÃ CÓ CODE)
+│   │   ├── montech-codec/      byte <-> lệnh Montech
+│   │   ├── pairing-fsm/        ghép tài xế + xe
+│   │   ├── pump-fsm/           máy trạng thái cột bơm
+│   │   ├── access-policy/      luật hợp lệ
+│   │   ├── sync-fsm/           chu kỳ đồng bộ danh mục
+│   │   ├── sync-planner/       kế hoạch đẩy xuống máy chấm công
+│   │   └── topology-planner/   kiểm tra cấu hình trạm từ server, so khớp với các trụ đang chạy
+│   ├── ports/
+│   │   └── station-ports/      12 trait (hợp đồng), mỗi port một module
+│   ├── adapters/
+│   │   ├── adapter-hikvision/        máy chấm công: event, âm thanh, quản trị người/thẻ/mặt
+│   │   ├── adapter-montech-serial/   bộ số qua RS-485
+│   │   ├── adapter-sqlite/           lưu trữ (kèm migrations/0001_init.sql)
+│   │   └── adapter-cloud-http/       cloud: kéo danh mục, đẩy outbox
+│   ├── testing/
+│   │   └── station-testkit/    fake của mọi port, test hợp đồng, fixtures
+│   └── app/
+│       └── edge-service/       nối mọi thứ, chạy task nền, tests/flow_1..10
 │
-├── lessons/                HỌC: 12 bài chạy được (examples/l00 ... l11) + README
-├── sandbox/                NHÁP: code thử của bạn + 7 bộ bài tập có test + đáp án (bị loại khỏi check.ps1)
+├── tools/
+│   └── dev-console/        CÔNG CỤ DEV (Tauri): xem và kiểm tra khi phát triển. Workspace riêng, không triển khai
+├── lessons/                HỌC Rust: 12 bài chạy được. Không bị luật của dự án.
+├── sandbox/                NHÁP và bài tập. Không bị luật của dự án.
 ├── docs/                   Tài liệu (đánh số theo thứ tự đọc)
-├── deploy/                 Cách đưa lên Mini Server: cấu hình mẫu, systemd, hướng dẫn
-└── scripts/                Script kiểm tra trước khi commit
+├── scripts/                check.ps1, check-deps.ps1, deps-rules.json
+└── deploy/                 Đưa lên mini server (chưa làm)
 ```
 
-**Quy tắc đặt chỗ:** logic thuần (không serial, mạng, đồng hồ, file) → `crates/<tên>` riêng, ít dependency.
-Thứ chạm vào thế giới ngoài → `edge-service` hoặc crate I/O sau này. Công cụ chỉ để dev/test → có tiền tố
-rõ ràng (`montech-sim`). Code học tập **không** để trong `crates/`.
+Mỗi thư mục có `README.md` nói rõ **Input, Output, Không làm**. Chỉ cần đọc README của thư mục bạn đang làm.
 
 ## 2. Một crate gồm những gì
 
 ```text
-crates/ten-crate/
-├── Cargo.toml        [package] dùng version/edition từ workspace; [dependencies] tối thiểu
+crates/<tầng>/<tên-crate>/
+├── Cargo.toml        [lints] workspace = true; chỉ khai báo phụ thuộc được phép
+├── README.md         Mục đích, Input, Output, Không làm, Test cần có
 ├── src/
-│   ├── lib.rs        cửa trước: doc comment `//!` mô tả crate, khai báo mod, `pub use`
-│   ├── modul_a.rs    mỗi file một trách nhiệm
-│   └── main.rs       (chỉ nếu là chương trình chạy được)
-└── tests/            test tích hợp, mỗi file là một crate test độc lập
+│   ├── lib.rs        doc `//!` (Input/Output/Không làm), khai báo module, `#[cfg(test)] mod tests;`
+│   ├── <module>.rs   mỗi file một trách nhiệm
+│   └── tests.rs      unit test (danh sách test cần viết, đang #[ignore])
+└── tests/            test tích hợp (chỉ edge-service)
 ```
 
-- Test đơn vị đặt cuối file trong `#[cfg(test)] mod tests`.
-- Mỗi crate mở đầu `lib.rs` bằng `//!` nói rõ: làm gì, KHÔNG làm gì, liên quan tài liệu nào.
-- Khi một file vượt khoảng 400 dòng hoặc có hai trách nhiệm, tách thành module con.
+## 3. Quy trình thêm tính năng
 
-## 3. Quy ước code
+1. Mở README của crate: đọc Input, Output, Không làm, và checklist "Test cần có".
+2. Bỏ `#[ignore]` ở **một** test, viết thân test, thấy nó đỏ.
+3. Viết code vừa đủ cho test xanh.
+4. Lặp lại. Khi xong, chạy `.\scripts\check.ps1`.
+5. Cập nhật tài liệu liên quan nếu đổi hành vi (`docs/02-...` giao thức, `docs/07-...` dữ liệu, `docs/architecture.html` luồng).
+6. Commit nhỏ, mỗi commit một ý.
 
-| Hạng mục | Quy ước |
+Thứ tự làm đề nghị (từ dưới lên, mỗi bước test được độc lập): `station-core` (đã có) → `montech-codec` → `pump-fsm` →
+`access-policy` → `pairing-fsm` → `station-ports` → `station-testkit` → `adapter-sqlite` → `adapter-montech-serial` →
+`adapter-hikvision` → `sync-planner`, `sync-fsm`, `topology-planner` → `adapter-cloud-http` → `edge-service`.
+
+## 3b. Triển khai đầu tiên: 3 trụ bơm
+
+Mỗi trụ có một **cảm biến** (bộ số Montech, cổng COM) và một **máy chấm công** (IP tĩnh). **Cấu hình trụ, cảm biến, máy chấm công
+lấy từ server** (không file cấu hình cố định, không sửa tại máy cục bộ); cổng COM do người vận hành quy hoạch trên server. Tài xế và xe
+**không gắn với trụ**, trụ chỉ ghi lại trong phiên để thống kê. Chi tiết: `docs/07-local-data.md` mục 2.4; hoạt ảnh: luồng 9 và 10 trong
+`docs/architecture.html`. Cấu hình cục bộ chỉ còn: địa chỉ server, mã trạm, token, thư mục dữ liệu.
+
+## 3c. Công cụ dev (Tauri)
+
+`tools/dev-console/` là cửa sổ desktop để **xem và kiểm tra** khi dev: trạng thái FSM từng trụ, Event/Effect, khung RS-485, dữ liệu;
+chế độ giả lập có thể bơm credential giả và tua thời gian. Ảnh hưởng tới phần còn lại được giữ ở mức tối thiểu:
+
+| Chỗ | Cách |
 |---|---|
-| Đặt tên | hàm, biến, module: `snake_case`; kiểu, trait, enum: `PascalCase`; hằng: `SCREAMING_SNAKE_CASE` |
-| Đơn vị | Ghi vào tên: `limit_ml`, `ready_timeout_ms`, `elapsed_ms`. Không dùng số trần khi nghĩa không rõ |
-| Hằng số | Không "số ma": `const LOST_AFTER_MISSES: u32 = 3;` kèm comment lý do |
-| Lỗi | Hàm có thể thất bại trả `Result`. Kiểu lỗi là `enum` (dùng `thiserror`). **Không `unwrap()` trong code chạy thật**, chỉ trong test, ví dụ, và `expect("lý do")` cho điều bất biến |
-| `unsafe` | Cấm trừ khi có lý do, đặt trong module riêng, có test, có comment `// SAFETY:` |
-| Comment | Giải thích **vì sao**, không chép lại **cái gì**. Doc `///` cho phần `pub`. Tiếng Việt được |
-| Phụ thuộc | Thêm thư viện phải có lý do. Khai báo version ở `[workspace.dependencies]`, crate con dùng `.workspace = true` |
-| I/O | Tách `trait` (như `Transport`) để thay bản thật/giả mà không sửa lớp trên |
+| Không làm chậm `cargo test`, `clippy`, `check.ps1` | workspace riêng (`exclude` ở `Cargo.toml` gốc), `Cargo.lock` và `target/` riêng |
+| Không đụng kiến trúc | chỉ là client quan sát; `crates/` không được phụ thuộc vào nó |
+| Cần gửi kiểu của lõi sang giao diện | feature `serde` **tùy chọn** ở `station-core` (mặc định tắt) |
+| Cần quan sát `edge-service` thật | feature `debug` (mặc định tắt) với module `debug_bus` |
+| Không có Tauri trong bản triển khai | công cụ dev không bao giờ được cài lên mini server; service chạy nền, không màn hình |
 
-## 4. Kiểm tra trước khi commit ("definition of done")
+## 4. Câu hỏi thiết kế đang mở (bạn quyết khi tới đó)
 
-Chạy một lệnh:
+| # | Câu hỏi | Ảnh hưởng | Ở đâu |
+|---|---|---|---|
+| 1 | `Event` và `Effect` dùng **một enum chung** ở `station-core`, hay **mỗi FSM tự định nghĩa** rồi `edge-service` ánh xạ? | Chung: main đơn giản nhưng các FSM bị gắn với nhau. Riêng: tách bạch hơn nhưng phải viết bước ánh xạ | `station-core/README.md` |
+| 2 | Port là **đồng bộ** hay **`async fn`**? | Ảnh hưởng mọi adapter và `edge-service`; nếu async thì phải cho phép thư viện đi kèm trong `deps-rules.json` | `station-ports/README.md` |
+| 3 | Người cùng loại tới lần hai trong `pairing-fsm`: thay thế, bỏ qua, hay báo lỗi? | hành vi ghép cặp | `pairing-fsm/README.md` |
+| 4 | `WrongKind` trong `access-policy` còn cần không? | DB đã chặn xe có mặt/vân tay | `access-policy/README.md` |
+| 5 | Chọn thư viện log (đề xuất `tracing`) | chỉ dùng ở adapters, app | `docs/08-conventions.md` |
+| 6 | Các điểm cần chốt về dữ liệu và đồng bộ | xem mục 8 của `docs/07-local-data.md` | `docs/07-local-data.md` |
 
-```powershell
-.\scripts\check.ps1
-```
-
-Nó chạy lần lượt: `cargo fmt --check`, `cargo clippy ... -D warnings`, `cargo test --workspace`. Cả ba phải
-xanh. Antigravity cũng chạy clippy mỗi lần lưu (xem `.vscode/settings.json`).
-
-## 5. Quy trình thêm tính năng
-
-1. Viết **test trước** (hoặc song song) cho hành vi mong muốn, ở crate thuần nếu được.
-2. Quyết định chỗ đặt theo mục 1. Cần hành vi phần cứng chưa biết → đối chiếu với dữ liệu thật
-   (`docs/02` mục 7, `docs/06`) và ghi giả định trong bộ giả lập.
-3. Cài đặt, chạy `scripts/check.ps1`.
-4. Cập nhật tài liệu liên quan (`docs/02-...` nếu đổi hiểu biết về giao thức, `docs/04-...` nếu đổi kiến trúc).
-5. Commit nhỏ, mỗi commit một ý.
-
-## 6. Cách thêm thứ mới
-
-| Cần thêm | Làm |
-|---|---|
-| Crate mới | `cargo new crates/ten --lib`, thêm vào `members` của `Cargo.toml` gốc, đổi `Cargo.toml` con sang `version.workspace = true`... |
-| Thư viện mới | Thêm vào `[workspace.dependencies]` rồi `ten.workspace = true` ở crate dùng |
-| Bài học mới | Tạo `lessons/examples/lNN_ten.rs` có `fn main`, thêm một dòng vào `lessons/README.md` |
-| Transport serial thật | Thêm struct implement `Transport` trong `edge-service/src/transport.rs` (hoặc crate `transport-serial` nếu lớn) |
-| Cột bơm thứ hai | Một `PumpLink` + `Machine` + `Controller` mới với serial khác, cùng một `Transport` hoặc bus riêng |
-
-## 7. Quản lý phiên bản và git
+## 5. Quản lý phiên bản và git
 
 - Nhánh: `main` luôn xanh (`check.ps1` qua). Làm việc trên nhánh `feat/...`, `fix/...`.
-- Commit: ngắn, rõ ý. (Theo thói quen các dự án khác của bạn có thể viết tiếng Việt.)
 - Không commit `target/`. Commit `Cargo.lock` (đây là chương trình, không phải thư viện).
-- Gắn tag khi triển khai: `v0.1.0`; ghi thay đổi quan trọng vào `CHANGELOG.md` (tạo khi cần).
+- `tools/console/` (demo Python cũ) bị loại khỏi git; không phụ thuộc vào nó.
 
-## 8. Triển khai lên Mini Server
+## 6. Triển khai
 
-Xem `deploy/README.md`. Tóm tắt:
-
-| Thứ | Linux (khuyến nghị) | Windows |
-|---|---|---|
-| File chạy | `/opt/fuel-station/bin/edge-service` | `C:\FuelStation\bin\edge-service.exe` |
-| Cấu hình | `/etc/fuel-station/config.toml` | `C:\FuelStation\config\config.toml` |
-| Dữ liệu (SQLite) | `/var/lib/fuel-station/` | `C:\FuelStation\data\` |
-| Log | journald (`journalctl -u fuel-edge`) hoặc `/var/log/fuel-station/` | `C:\FuelStation\logs\` |
-| Chạy nền, tự khởi động lại | systemd (`deploy/fuel-edge.service`) | Windows Service |
-
-Build bản phát hành: `cargo build --release -p edge-service`, file ra ở `target/release/`.
-Nguyên tắc triển khai: **cấu hình tách khỏi file chạy**, **dữ liệu tách khỏi file chạy** (cập nhật phần
-mềm không được xoá dữ liệu), **một lệnh để quay lại bản cũ** (giữ bản trước).
+Xem `deploy/README.md` (chưa làm). Nguyên tắc: cấu hình tách khỏi file chạy, dữ liệu tách khỏi file chạy, một lệnh để quay lại bản cũ.
