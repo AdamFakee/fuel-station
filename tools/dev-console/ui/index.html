@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fuel Station Dev Console</title>
+<style>
+  :root{--bg:#f5f7fa;--card:#fff;--ink:#17202b;--mut:#5b6877;--line:#d6dee8;--ok:#2f9e44;--warn:#d58a1f}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f141a;--card:#171f29;--ink:#e6ebf1;--mut:#9aa8b8;--line:#2a3644}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Segoe UI",sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:baseline}
+  h1{font-size:18px;margin:0}
+  .tag{font-size:12px;color:var(--mut)}
+  main{padding:16px 20px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  h2{font-size:14px;margin:0 0 6px}
+  .todo{color:var(--mut)}
+  code{background:rgba(127,127,127,.15);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Fuel Station Dev Console</h1>
+  <span class="tag" id="status">đang nối với Rust…</span>
+</header>
+<main>
+  <section><h2>Trụ bơm (3 trụ)</h2><p class="todo">Chưa có. Mỗi trụ: trạng thái <code>pump-fsm</code>, <code>pairing-fsm</code>, thời gian còn lại.</p></section>
+  <section><h2>Event và Effect</h2><p class="todo">Chưa có. Dòng Event vào, Effect ra của các FSM.</p></section>
+  <section><h2>Khung RS-485</h2><p class="todo">Chưa có. Hex gửi và nhận, theo từng trụ.</p></section>
+  <section><h2>Dữ liệu</h2><p class="todo">Chưa có. <code>station_config</code>, <code>session_event</code>, <code>auth_log</code>, <code>outbox</code>.</p></section>
+  <section><h2>Giả lập</h2><p class="todo">Chưa có. Bơm credential giả, bóp cò giả, tua thời gian (<code>ManualClock</code>).</p></section>
+</main>
+<script>
+  // Cầu nối giao diện <-> Rust (bật bởi "withGlobalTauri" trong tauri.conf.json).
+  const status = document.getElementById('status');
+  if (window.__TAURI__) {
+    window.__TAURI__.core.invoke('ping')
+      .then(msg => { status.textContent = msg; status.style.color = 'var(--ok)'; })
+      .catch(e => { status.textContent = 'lỗi: ' + e; status.style.color = 'var(--warn)'; });
+  } else {
+    status.textContent = 'đang mở ngoài Tauri (không có cầu nối Rust)';
+  }
+</script>
+</body>
+</html>

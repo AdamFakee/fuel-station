@@ -1,4 +1,4 @@
-﻿/target
+/target
 **/*.rs.bk
 
 # Demo Python (tools/console) không đưa vào repo: có mật khẩu máy chấm công, SQLite, ảnh mặt
@@ -8,3 +8,7 @@ tools/console/
 *.log
 *.exe
 *.pdb
+
+# Công cụ dev (Tauri): build riêng
+tools/dev-console/src-tauri/target/
+tools/dev-console/src-tauri/gen/
