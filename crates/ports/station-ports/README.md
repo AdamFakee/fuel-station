@@ -29,7 +29,7 @@ Các hợp đồng (trait) giữa lõi và thế giới ngoài. Chỉ khai báo,
 | Module | Việc |
 |---|---|
 | `identity_source` | `IdentitySource`: luồng `Credential` (cách xác thực + mã số). KHÔNG báo vai trò. |
-| `directory` | `Directory`: tra `Credential` -> `Person { kind, hiệu lực, hạn }` | `Unknown`. Chỉ đọc. |
+| `directory` | `Directory`: tra `Credential` -> `Resolved` (người hoặc xe kèm thông tin credential) | không tìm thấy. Chỉ đọc. |
 | `pump_driver` | `PumpDriver`: gửi lệnh (`RemoteOn`, `AllowOn`, `SetLimit`, `Read`), nhận `Reply` có kiểu. |
 | `announcer` | `Announcer`: phát thông báo cho tài xế. Lỗi chỉ ghi log, không ảnh hưởng điều khiển bơm. |
 | `clock` | `Clock`: `now() -> TimeMs`. Lõi không gọi `Instant::now`. |

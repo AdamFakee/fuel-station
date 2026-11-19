@@ -437,7 +437,7 @@ Object.assign(INFO,{
   note:['Không đọc được dữ liệu thì từ chối, không cho qua (fail closed).','Chỉ đọc, không ghi.','Thật: adapter-sqlite. Test: InMemoryDirectory.']},
  policy:{role:'Các luật hợp lệ, viết thành hàm thuần: nhận Person và Credential, trả quyết định.',
   in:['Person (từ Directory)','Credential đã nhận','Thời điểm hiện tại (từ Clock)'],
-  out:['Verdict::Accept','Verdict::Reject(Unknown | WrongKind | Blocked | Expired | NotYetValid | DirectoryError)'],
+  out:['Verdict::Accept(IdentifiedParty), đưa thẳng vào pairing-fsm','Verdict::Reject(Unknown | Blocked | Expired | NotYetValid | DirectoryError)'],
   note:['Lượng xăng không giới hạn nên không có luật hạn mức.','Tách khỏi pairing-fsm để test riêng từng luật.','Đổi luật (thêm khung giờ được đổ chẳng hạn) không đụng FSM.','Không I/O.']},
  pair:{role:'Ghép tài xế và xe trong cửa sổ 60 giây. Chỉ nhận những gì đã được xác minh. Hàm thuần: (state, event) → (state mới, effect).',
   in:['Event::Identified(Person) khi đã qua Directory và access-policy','Event::Rejected(lý do)','Event::Tick','Event::Reset'],

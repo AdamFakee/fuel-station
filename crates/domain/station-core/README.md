@@ -13,7 +13,7 @@ Kiểu dữ liệu dùng chung và nền tảng lỗi: định danh, đơn vị,
 - `ErrorKind`, `PortError`, `PortResult<T>`: lỗi chung của mọi port.
 - Đơn vị: `Ml` (mililít), `TimeMs` (mốc thời gian), `DurationMs` (khoảng thời gian).
 - Định danh: `PumpId` (trụ), `SensorSerial` (serial cảm biến/bộ số), `TerminalId`, `PartyId`, `CredentialId`, `SessionId`.
-- Đối tượng và xác thực: `PartyKind`, `Method`, `IdentifiedParty`, `Person`, `RejectReason`.
+- Đối tượng và xác thực: `PartyKind`, `Method`, `PartyStatus`, `CredentialStatus`, `Person`, `Resolved` (kết quả tra cứu), `IdentifiedParty`, `RejectReason`.
 
 ## Không làm
 

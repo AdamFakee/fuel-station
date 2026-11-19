@@ -1,6 +1,6 @@
 //! Các kiểu dữ liệu về đối tượng (tài xế, xe) và phương thức xác thực.
 
-use crate::{CredentialId, PartyId};
+use crate::{CredentialId, PartyId, TimeMs};
 
 /// Loại đối tượng: tài xế hoặc xe.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -56,6 +56,28 @@ pub enum RejectReason {
     DirectoryError,
 }
 
+/// Trạng thái của một người hoặc xe trong danh mục (`party.status`).
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PartyStatus {
+    /// Đang hoạt động.
+    Active,
+    /// Bị cấm.
+    Blocked,
+    /// Ngừng hoạt động.
+    Inactive,
+}
+
+/// Trạng thái của một phương tiện xác thực (`credential.status`).
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CredentialStatus {
+    /// Còn hiệu lực.
+    Active,
+    /// Đã thu hồi (mất thẻ, đổi thẻ...).
+    Revoked,
+}
+
 /// Thông tin người hoặc xe trong danh mục.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,4 +90,26 @@ pub struct Person {
     pub code: String,
     /// Tên tài xế hoặc mô tả xe.
     pub name: String,
+    /// Trạng thái trong danh mục.
+    pub status: PartyStatus,
+    /// Bắt đầu có hiệu lực (gồm đúng mốc này). `None` là không giới hạn đầu.
+    pub valid_from: Option<TimeMs>,
+    /// Hết hiệu lực kể từ đúng mốc này (không gồm mốc). `None` là không giới hạn cuối.
+    pub valid_to: Option<TimeMs>,
+}
+
+/// Kết quả tra cứu THÀNH CÔNG một credential trong danh mục cục bộ: người hoặc xe sở hữu nó, kèm thông tin về chính credential.
+///
+/// Là đầu ra của port `Directory` (khi tìm thấy) và là đầu vào của `access-policy`.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    /// Người hoặc xe sở hữu credential.
+    pub person: Person,
+    /// Mã credential đã tra ra (`credential.id`).
+    pub credential_id: CredentialId,
+    /// Cách xác thực của credential này.
+    pub method: Method,
+    /// Trạng thái credential (đã thu hồi hay chưa).
+    pub credential_status: CredentialStatus,
 }

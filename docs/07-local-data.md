@@ -383,15 +383,15 @@ Kết quả áp cấu hình báo ngược lên server qua outbox (topic `topolog
 
 ## 3. Luật hợp lệ (`access-policy`) sau khi bỏ hạn mức
 
-`Directory.resolve` trả `Person` hoặc `Unknown`. `access-policy.check(Person, thời điểm)` trả:
+`Directory.resolve` trả `Resolved` (người hoặc xe kèm thông tin credential), hoặc không tìm thấy, hoặc lỗi. `access-policy.check(Lookup, thời điểm)` trả `Accept(IdentifiedParty)` hoặc `Reject(lý do)`:
 
 | Kết quả | Khi nào |
 |---|---|
 | `Accept` | tồn tại, `status = active`, nằm trong `valid_from`..`valid_to`, credential còn `active` |
 | `Reject(Unknown)` | không tìm thấy mã số trong dữ liệu cục bộ |
-| `Reject(WrongKind)` | vai trò không khớp ô cần (ví dụ thẻ tài xế quẹt ở ô xe: xem mục 3.1) |
+| `Reject(WrongKind)` | **hiện không dùng**: DB đã chặn xe có mặt hoặc vân tay, và ô tài xế hay xe do `pairing-fsm` điền theo `kind` (xem mục 3.1) |
 | `Reject(Blocked)` | `status = blocked` hoặc `inactive`, hoặc credential `revoked` |
-| `Reject(Expired)` / `Reject(NotYetValid)` | ngoài khoảng `valid_from`..`valid_to` |
+| `Reject(Expired)` / `Reject(NotYetValid)` | ngoài khoảng nửa mở `[valid_from, valid_to)`: đúng `valid_to` đã hết hạn; ưu tiên: credential thu hồi, người bị cấm, `NotYetValid`, `Expired` |
 | `Reject(DirectoryError)` | không đọc được dữ liệu (**từ chối, không cho qua**) |
 
 **Không còn `OverLimit`** vì lượng xăng không giới hạn.

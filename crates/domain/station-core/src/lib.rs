@@ -7,7 +7,7 @@
 //! - `ErrorKind`, `PortError`, `PortResult<T>`: lỗi chung của mọi port.
 //! - Đơn vị: `Ml` (mililít), `TimeMs` (mốc thời gian), `DurationMs` (khoảng thời gian).
 //! - Định danh: `PumpId` (trụ), `SensorSerial` (serial cảm biến/bộ số), `TerminalId`, `PartyId`, `CredentialId`, `SessionId`.
-//! - Đối tượng và xác thực: `PartyKind`, `Method`, `IdentifiedParty`, `Person`, `RejectReason`.
+//! - Đối tượng và xác thực: `PartyKind`, `Method`, `PartyStatus`, `CredentialStatus`, `Person`, `Resolved` (kết quả tra cứu), `IdentifiedParty`, `RejectReason`.
 //!
 //! # Không làm
 //! - Có logic nghiệp vụ hay máy trạng thái.
@@ -30,7 +30,10 @@ mod units;
 
 pub use error::{ErrorKind, PortError, PortResult};
 pub use ids::{CredentialId, PartyId, PumpId, SensorSerial, SessionId, TerminalId};
-pub use party::{IdentifiedParty, Method, PartyKind, Person, RejectReason};
+pub use party::{
+    CredentialStatus, IdentifiedParty, Method, PartyKind, PartyStatus, Person, RejectReason,
+    Resolved,
+};
 pub use units::{DurationMs, Ml, TimeMs};
 
 #[cfg(test)]
