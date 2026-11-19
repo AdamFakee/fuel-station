@@ -1,0 +1,28 @@
+//! ĐÁP ÁN THAM KHẢO bài 1. Chỉ xem sau khi đã tự thử.
+
+pub fn is_even(n: i32) -> bool {
+    n % 2 == 0
+}
+
+pub fn sum_to(n: u32) -> u32 {
+    let mut total = 0;
+    let mut i = 1;
+    while i <= n {
+        total += i;
+        i += 1;
+    }
+    total
+}
+
+pub fn amount(ml: u32, price_per_liter: u32) -> u64 {
+    u64::from(ml) * u64::from(price_per_liter) / 1000
+}
+
+pub fn classify(ml: u32) -> &'static str {
+    match ml {
+        0 => "chưa bơm",
+        1..=4_999 => "ít",
+        5_000..=29_999 => "vừa",
+        _ => "nhiều",
+    }
+}

@@ -1,0 +1,22 @@
+//! ĐÁP ÁN THAM KHẢO bài 4. Chỉ xem sau khi đã tự thử.
+
+use std::collections::HashMap;
+
+pub fn count_fills(fills: &[(&str, u32)]) -> HashMap<String, u32> {
+    let mut counts = HashMap::new();
+    for (plate, _ml) in fills {
+        *counts.entry(plate.to_string()).or_insert(0) += 1;
+    }
+    counts
+}
+
+pub fn plates_over(fills: &[(&str, u32)], min_ml: u32) -> Vec<String> {
+    let mut plates: Vec<String> = fills
+        .iter()
+        .filter(|(_, ml)| *ml >= min_ml)
+        .map(|(plate, _)| plate.to_string())
+        .collect();
+    plates.sort();
+    plates.dedup();
+    plates
+}

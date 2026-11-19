@@ -1,0 +1,24 @@
+//! ĐÁP ÁN THAM KHẢO bài 5. Chỉ xem sau khi đã tự thử.
+
+pub fn count_vowels(s: &str) -> usize {
+    s.chars()
+        .filter(|c| "aeiouAEIOU".contains(*c))
+        .count()
+}
+
+pub fn longest_word(s: &str) -> &str {
+    let mut best = "";
+    for word in s.split_whitespace() {
+        // Dùng `>` (không phải `>=`) để khi bằng nhau vẫn giữ từ đầu tiên.
+        if word.len() > best.len() {
+            best = word;
+        }
+    }
+    best
+}
+
+pub fn append_all(list: &mut Vec<String>, suffix: &str) {
+    for item in list.iter_mut() {
+        item.push_str(suffix);
+    }
+}

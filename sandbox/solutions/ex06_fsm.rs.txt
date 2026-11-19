@@ -1,0 +1,63 @@
+//! ĐÁP ÁN THAM KHẢO bài 6. Chỉ xem sau khi đã tự thử.
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    Locked,
+    Ready { limit_ml: u32 },
+    Pumping { limit_ml: u32, ml: u32 },
+    Done { ml: u32 },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Event {
+    Authorize { limit_ml: u32 },
+    Flow { ml: u32 },
+    TriggerReleased,
+    Cancel,
+    Lock,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Action {
+    OpenValve,
+    CloseValve,
+    SaveTransaction { ml: u32 },
+}
+
+pub fn step(state: State, event: Event) -> (State, Vec<Action>) {
+    match (state, event) {
+        (State::Locked, Event::Authorize { limit_ml }) => {
+            (State::Ready { limit_ml }, vec![Action::OpenValve])
+        }
+        (State::Ready { limit_ml }, Event::Flow { ml }) if ml > 0 => {
+            (State::Pumping { limit_ml, ml }, vec![])
+        }
+        (
+            State::Pumping {
+                limit_ml,
+                ml: so_far,
+            },
+            Event::Flow { ml },
+        ) => {
+            let total = so_far + ml;
+            if total >= limit_ml {
+                (
+                    State::Done { ml: limit_ml },
+                    vec![Action::CloseValve, Action::SaveTransaction { ml: limit_ml }],
+                )
+            } else {
+                (State::Pumping { limit_ml, ml: total }, vec![])
+            }
+        }
+        // Nhả cò và huỷ khi đang bơm đều kết thúc với lượng đã bơm.
+        (State::Pumping { ml, .. }, Event::TriggerReleased | Event::Cancel) => (
+            State::Done { ml },
+            vec![Action::CloseValve, Action::SaveTransaction { ml }],
+        ),
+        (State::Ready { .. }, Event::Cancel | Event::Lock) => {
+            (State::Locked, vec![Action::CloseValve])
+        }
+        (State::Done { .. }, Event::Lock) => (State::Locked, vec![]),
+        (state, _) => (state, vec![]),
+    }
+}

@@ -1,0 +1,28 @@
+//! ĐÁP ÁN THAM KHẢO bài 3. Chỉ xem sau khi đã tự thử.
+
+pub fn parse_liters(text: &str) -> Result<u32, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("chưa nhập số lít".to_string());
+    }
+
+    // Tách phần nguyên và phần thập phân ("12.5" -> "12" và "5").
+    let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+
+    let whole: u32 = whole
+        .parse()
+        .map_err(|_| format!("phần nguyên không hợp lệ: '{whole}'"))?;
+
+    if frac.len() > 3 || !frac.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("phần thập phân không hợp lệ: '{frac}'"));
+    }
+    // Đệm bên phải cho đủ 3 chữ số: "5" -> "500", "05" -> "050".
+    let frac_ml: u32 = format!("{frac:0<3}")
+        .parse()
+        .map_err(|_| "phần thập phân không hợp lệ".to_string())?;
+
+    whole
+        .checked_mul(1000)
+        .and_then(|ml| ml.checked_add(frac_ml))
+        .ok_or_else(|| "số lít quá lớn".to_string())
+}

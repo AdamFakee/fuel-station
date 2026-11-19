@@ -1,0 +1,24 @@
+//! ĐÁP ÁN THAM KHẢO bài 7. Chỉ xem sau khi đã tự thử.
+
+pub fn parse_hex(text: &str) -> Result<Vec<u8>, String> {
+    text.split_whitespace()
+        .map(|part| u8::from_str_radix(part, 16).map_err(|e| format!("'{part}' không phải hex: {e}")))
+        .collect()
+}
+
+pub fn xor_crc(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0, |acc, b| acc ^ b)
+}
+
+pub fn build_read_status(serial: u32, epoch: u32) -> Vec<u8> {
+    // Data = serial (4) + epoch (4) + loại dữ liệu (1) = 9 byte.
+    // Length = Cmd (1) + Data (9) + CRC (1) = 11 = 0x0B.
+    let mut frame = vec![0x7E, 0x0B, 0x04];
+    frame.extend_from_slice(&serial.to_le_bytes());
+    frame.extend_from_slice(&epoch.to_le_bytes());
+    frame.push(0x00);
+    let crc = xor_crc(&frame[1..]); // từ Length đến hết Data
+    frame.push(crc);
+    frame.push(0x7F);
+    frame
+}

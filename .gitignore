@@ -1,0 +1,10 @@
+﻿/target
+**/*.rs.bk
+
+# Demo Python (tools/console) không đưa vào repo: có mật khẩu máy chấm công, SQLite, ảnh mặt
+tools/console/
+
+# Log chạy thử và file build cục bộ
+*.log
+*.exe
+*.pdb

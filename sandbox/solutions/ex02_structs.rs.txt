@@ -1,0 +1,30 @@
+//! ĐÁP ÁN THAM KHẢO bài 2. Chỉ xem sau khi đã tự thử.
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pump {
+    pub name: String,
+    pub total_ml: u64,
+    pub price_per_liter: u32,
+}
+
+impl Pump {
+    pub fn new(name: &str, price_per_liter: u32) -> Self {
+        Self {
+            name: name.to_string(),
+            total_ml: 0,
+            price_per_liter,
+        }
+    }
+
+    pub fn add(&mut self, ml: u64) {
+        self.total_ml += ml;
+    }
+
+    pub fn revenue(&self) -> u64 {
+        self.total_ml * u64::from(self.price_per_liter) / 1000
+    }
+
+    pub fn rename(&mut self, name: String) {
+        self.name = name;
+    }
+}

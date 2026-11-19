@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/montech-codec",
+    "crates/pump-fsm",
+    "crates/montech-sim",
+    "crates/edge-service",
+    "lessons",
+    "sandbox",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+thiserror = "2"
+reqwest = { version = "0.12", features = ["json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+montech-codec = { path = "crates/montech-codec" }
+montech-sim = { path = "crates/montech-sim" }
+pump-fsm = { path = "crates/pump-fsm" }
