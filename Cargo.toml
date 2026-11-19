@@ -1,26 +1,103 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/montech-codec",
-    "crates/pump-fsm",
-    "crates/montech-sim",
-    "crates/edge-service",
+    "crates/domain/station-core",
+    "crates/domain/montech-codec",
+    "crates/domain/pairing-fsm",
+    "crates/domain/pump-fsm",
+    "crates/domain/access-policy",
+    "crates/domain/sync-fsm",
+    "crates/domain/sync-planner",
+    "crates/domain/topology-planner",
+    "crates/ports/station-ports",
+    "crates/adapters/adapter-hikvision",
+    "crates/adapters/adapter-montech-serial",
+    "crates/adapters/adapter-sqlite",
+    "crates/adapters/adapter-cloud-http",
+    "crates/testing/station-testkit",
+    "crates/app/edge-service",
     "lessons",
     "sandbox",
 ]
+# `cargo build/test/clippy` mặc định chỉ chạy các crate dự án; lessons và sandbox (chỗ học) phải gọi bằng `-p`.
+default-members = [
+    "crates/domain/station-core",
+    "crates/domain/montech-codec",
+    "crates/domain/pairing-fsm",
+    "crates/domain/pump-fsm",
+    "crates/domain/access-policy",
+    "crates/domain/sync-fsm",
+    "crates/domain/sync-planner",
+    "crates/domain/topology-planner",
+    "crates/ports/station-ports",
+    "crates/adapters/adapter-hikvision",
+    "crates/adapters/adapter-montech-serial",
+    "crates/adapters/adapter-sqlite",
+    "crates/adapters/adapter-cloud-http",
+    "crates/testing/station-testkit",
+    "crates/app/edge-service",
+]
+
+# Công cụ dev có workspace RIÊNG (Tauri nặng), không vào cargo test/clippy/check.ps1 của dự án.
+exclude = ["tools/dev-console/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 publish = false
 
 [workspace.dependencies]
+# ---- thư viện ngoài (khai báo version một chỗ, crate con dùng `x.workspace = true`)
+# Thêm thư viện: xem docs/08-conventions.md mục "Thêm thư viện". Crate thuộc tầng domain/ports chỉ được dùng thư viện trong
+# scripts/deps-rules.json.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 thiserror = "2"
 reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
-montech-codec = { path = "crates/montech-codec" }
-montech-sim = { path = "crates/montech-sim" }
-pump-fsm = { path = "crates/pump-fsm" }
+# ---- crate nội bộ
+station-core = { path = "crates/domain/station-core" }
+montech-codec = { path = "crates/domain/montech-codec" }
+pairing-fsm = { path = "crates/domain/pairing-fsm" }
+pump-fsm = { path = "crates/domain/pump-fsm" }
+access-policy = { path = "crates/domain/access-policy" }
+sync-fsm = { path = "crates/domain/sync-fsm" }
+sync-planner = { path = "crates/domain/sync-planner" }
+topology-planner = { path = "crates/domain/topology-planner" }
+station-ports = { path = "crates/ports/station-ports" }
+adapter-hikvision = { path = "crates/adapters/adapter-hikvision" }
+adapter-montech-serial = { path = "crates/adapters/adapter-montech-serial" }
+adapter-sqlite = { path = "crates/adapters/adapter-sqlite" }
+adapter-cloud-http = { path = "crates/adapters/adapter-cloud-http" }
+station-testkit = { path = "crates/testing/station-testkit" }
+edge-service = { path = "crates/app/edge-service" }
+
+# ---- lint dùng chung. Crate dự án khai báo `[lints] workspace = true`. lessons, sandbox không dùng (chỗ học, không bị ép).
+# Cục bộ chỉ cảnh báo (warn) để không vướng khi đang viết; scripts/check.ps1 chạy clippy với `-D warnings` nên đều thành lỗi.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"            # mọi item `pub` phải có doc `///`
+unreachable_pub = "warn"         # `pub` trong module private mà không được re-export: dùng `pub(crate)`
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Không panic ngầm: dùng Result/Option. (Cho phép trong test: xem clippy.toml)
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+indexing_slicing = "warn"        # buf[i] có thể panic: dùng .get(i). Quan trọng khi giải mã khung byte
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Import: chống `use x::*` và trộn tên enum
+wildcard_imports = "warn"
+enum_glob_use = "warn"
+# Cấu trúc file: dùng `foo.rs` + `foo/`, không dùng `foo/mod.rs`
+mod_module_files = "warn"
+# #[allow(...)] phải kèm lý do: #[allow(clippy::x, reason = "...")]
+allow_attributes_without_reason = "warn"

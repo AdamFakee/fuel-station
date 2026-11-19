@@ -5,7 +5,7 @@
 //! FSM = máy trạng thái hữu hạn: tại mỗi thời điểm hệ thống ở ĐÚNG MỘT trạng thái; một SỰ KIỆN
 //! làm nó chuyển sang trạng thái khác và (có thể) sinh ra HÀNH ĐỘNG.
 //!
-//! Bản đầy đủ cho dự án nằm ở `crates/pump-fsm`. Bài này đi từng bước để hiểu vì sao nó thiết kế vậy.
+//! Bản cho dự án sẽ nằm ở `crates/domain/pump-fsm` (bạn tự viết). Bài này đi từng bước để hiểu vì sao nó thiết kế vậy.
 
 // ---------------------------------------------------------------------------
 // BƯỚC 1: cách làm dễ sai, dùng nhiều cờ bool
@@ -157,5 +157,5 @@ fn main() {
     // BÀI TẬP:
     // 1. Thêm `Event::Cancel` ở `Pumping` -> `Done` với lượng đã bơm, đóng van và lưu.
     // 2. Thêm trạng thái `Faulted` khi gặp `Event::DeviceLost`.
-    // 3. Đọc `crates/pump-fsm/src/lib.rs` và đối chiếu từng nhánh.
+    // 3. Áp dụng vào `crates/domain/pump-fsm`: danh sách test cần viết ở `src/tests.rs` của crate đó.
 }

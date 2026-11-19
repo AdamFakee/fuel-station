@@ -2,13 +2,9 @@
 //!
 //!     cargo run -p sandbox --example ten_cua_ban
 //!
-//! Dùng được các thư viện của dự án: montech_codec, pump_fsm, montech_sim, tokio.
+//! Có sẵn `tokio`. Muốn thử code của dự án (ví dụ `station-core`): `cargo add -p sandbox --path crates/domain/station-core`.
+//! Sandbox không bị luật lint và ranh giới của dự án, nên dùng `println!`, `unwrap()` thoải mái.
 
 fn main() {
     println!("Xin chào từ thử nghiệm mới");
-
-    // Ví dụ dùng codec thật của dự án:
-    // use montech_codec::{Header, Request, encode_request};
-    // let frame = encode_request(Header { serial: 1234, epoch: 1_700_000_000 }, &Request::ReadStatus);
-    // println!("{frame:02X?}");
 }

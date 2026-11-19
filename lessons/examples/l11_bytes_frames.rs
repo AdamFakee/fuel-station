@@ -2,7 +2,7 @@
 //!
 //! Chạy:  cargo run -p lessons --example l11_bytes_frames
 //!
-//! Đây là nền để hiểu `crates/montech-codec`. Khung Montech:
+//! Đây là nền để tự viết `crates/domain/montech-codec`. Khung Montech:
 //!   0x7E | Length | Cmd | Data... | CRC | 0x7F
 //!   Length = số byte từ Cmd đến CRC; CRC = XOR các byte từ Length đến hết Data.
 
@@ -140,8 +140,8 @@ fn main() {
     let epoch: u32 = 1_624_963_336;
     let mut payload = Vec::new();
     payload.extend_from_slice(&serial.to_le_bytes()); // 4 byte serial cây xăng
-    payload.extend_from_slice(&epoch.to_le_bytes());  // 4 byte timestamp
-    payload.push(0x00);                               // 1 byte sub-type
+    payload.extend_from_slice(&epoch.to_le_bytes()); // 4 byte timestamp
+    payload.push(0x00); // 1 byte sub-type
 
     let frame = build_frame(0x04, &payload);
     println!("   Khung đóng gói: {}", hex(&frame));
@@ -165,7 +165,10 @@ fn main() {
     println!("\n5. BÀI TẬP 2: Parse chuỗi Hex thành Vec<u8>:");
     let parsed_bytes = parse_hex("7E 0B 04 D2 04 00 00 08 F9 DA 60 00 92 7F");
     assert_eq!(parsed_bytes, frame);
-    println!("   Đã parse thành công {} bytes từ chuỗi Hex!", parsed_bytes.len());
+    println!(
+        "   Đã parse thành công {} bytes từ chuỗi Hex!",
+        parsed_bytes.len()
+    );
 
     // 6. MÔ PHỎNG QUÉT CỔNG COM (Đọc stream thực tế):
     println!("\n6. MÔ PHỎNG QUÉT DỮ LIỆU TỪ CỔNG COM:");
@@ -179,9 +182,12 @@ fn main() {
     // Giả lập: Cổng COM nhận tiếp mẩu dữ liệu 2 (phần còn lại của gói + dính luôn gói tiếp theo):
     println!("   --> Cổng COM nhận đợt 2: [04 00 00 08 F9 DA 60 00 92 7F] (hoàn thành gói 1!)");
     scanner.feed(&[0x04, 0x00, 0x00, 0x08, 0xF9, 0xDA, 0x60, 0x00, 0x92, 0x7F]);
-    
+
     if let Some(valid_frame) = scanner.poll_next_frame() {
-        println!("   🎯 ĐÃ BẮT ĐƯỢC GÓI HOÀN CHỈNH TỪ CỔNG COM: {}", hex(&valid_frame));
+        println!(
+            "   🎯 ĐÃ BẮT ĐƯỢC GÓI HOÀN CHỈNH TỪ CỔNG COM: {}",
+            hex(&valid_frame)
+        );
         let (c, d) = parse_frame(&valid_frame).unwrap();
         println!("      => Lệnh: {c:#04X}, Dữ liệu: {}", hex(d));
     }

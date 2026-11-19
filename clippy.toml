@@ -1,0 +1,8 @@
+# Cấu hình clippy mặc định (cho thư mục không thuộc tầng nào, ví dụ lessons, sandbox).
+# Clippy chỉ đọc MỘT file: file gần crate nhất. Mỗi tầng trong crates/ có clippy.toml riêng, xem crates/README.md.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

@@ -1,0 +1,35 @@
+# Tầng ports: chỉ khai báo trait/kiểu, cũng THUẦN.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+
+# ---- Tầng thuần (domain, ports): cấm mọi thứ chạm vào thế giới ngoài. Lý do: lõi phải test được bằng cargo test thuần.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "Lõi không đọc đồng hồ: nhận thời gian qua tham số (TimeMs) hoặc port Clock." },
+    { path = "std::time::SystemTime::now", reason = "Lõi không đọc đồng hồ: nhận thời gian qua tham số (TimeMs) hoặc port Clock." },
+    { path = "std::thread::sleep", reason = "Lõi không sleep: thời gian là Event::Tick." },
+    { path = "std::env::var", reason = "Lõi không đọc biến môi trường: cấu hình đi vào qua tham số." },
+    { path = "std::env::vars", reason = "Lõi không đọc biến môi trường: cấu hình đi vào qua tham số." },
+    { path = "std::fs::read", reason = "Lõi không đọc file: dùng port." },
+    { path = "std::fs::read_to_string", reason = "Lõi không đọc file: dùng port." },
+    { path = "std::fs::write", reason = "Lõi không ghi file: dùng port." },
+    { path = "std::fs::File::open", reason = "Lõi không đọc file: dùng port." },
+    { path = "std::fs::File::create", reason = "Lõi không ghi file: dùng port." },
+    { path = "std::net::TcpStream::connect", reason = "Lõi không dùng mạng: dùng port." },
+    { path = "std::net::TcpListener::bind", reason = "Lõi không dùng mạng: dùng port." },
+    { path = "std::net::UdpSocket::bind", reason = "Lõi không dùng mạng: dùng port." },
+    { path = "std::process::exit", reason = "Chỉ edge-service được kết thúc chương trình." },
+    { path = "std::process::Command::new", reason = "Lõi không chạy tiến trình ngoài." },
+]
+disallowed-types = [
+    { path = "std::time::Instant", reason = "Lõi không giữ đồng hồ thật: dùng TimeMs và DurationMs." },
+    { path = "std::time::SystemTime", reason = "Lõi không giữ đồng hồ thật: dùng TimeMs và DurationMs." },
+    { path = "std::fs::File", reason = "Lõi không làm I/O file." },
+    { path = "std::net::TcpStream", reason = "Lõi không làm I/O mạng." },
+    { path = "std::net::TcpListener", reason = "Lõi không làm I/O mạng." },
+    { path = "std::net::UdpSocket", reason = "Lõi không làm I/O mạng." },
+    { path = "std::process::Command", reason = "Lõi không chạy tiến trình ngoài." },
+]

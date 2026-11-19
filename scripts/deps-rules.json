@@ -1,0 +1,120 @@
+{
+  "_doc": "Luật ranh giới giữa các crate (tương đương no-restricted-imports / eslint-plugin-boundaries bên TS). scripts/check-deps.ps1 đọc file này. internalAllow: crate trong workspace được phép phụ thuộc. devInternalAllow: thêm cho dev-dependencies. externalAllow/devExternalAllow: thư viện ngoài, '*' là tự do. pure: quét mã nguồn tìm thứ bị cấm. overrides: ngoại lệ theo tên crate (thay thế danh sách của tầng).",
+  "layers": {
+    "domain": {
+      "internalAllow": [
+        "station-core"
+      ],
+      "devInternalAllow": [],
+      "externalAllow": [
+        "thiserror",
+        "serde"
+      ],
+      "devExternalAllow": [],
+      "pure": true
+    },
+    "ports": {
+      "internalAllow": [
+        "station-core"
+      ],
+      "devInternalAllow": [],
+      "externalAllow": [
+        "thiserror",
+        "serde"
+      ],
+      "devExternalAllow": [],
+      "pure": true
+    },
+    "adapters": {
+      "internalAllow": [
+        "station-core",
+        "station-ports"
+      ],
+      "devInternalAllow": [
+        "station-testkit"
+      ],
+      "externalAllow": [
+        "*"
+      ],
+      "devExternalAllow": [
+        "*"
+      ],
+      "pure": false
+    },
+    "testing": {
+      "internalAllow": [
+        "station-core",
+        "station-ports",
+        "montech-codec"
+      ],
+      "devInternalAllow": [],
+      "externalAllow": [
+        "*"
+      ],
+      "devExternalAllow": [
+        "*"
+      ],
+      "pure": false
+    },
+    "app": {
+      "internalAllow": [
+        "station-core",
+        "station-ports",
+        "montech-codec",
+        "pairing-fsm",
+        "pump-fsm",
+        "access-policy",
+        "sync-fsm",
+        "sync-planner",
+        "topology-planner",
+        "adapter-hikvision",
+        "adapter-montech-serial",
+        "adapter-sqlite",
+        "adapter-cloud-http"
+      ],
+      "devInternalAllow": [
+        "station-testkit"
+      ],
+      "externalAllow": [
+        "*"
+      ],
+      "devExternalAllow": [
+        "*"
+      ],
+      "pure": false
+    }
+  },
+  "overrides": {
+    "station-core": {
+      "internalAllow": []
+    },
+    "montech-codec": {
+      "internalAllow": []
+    },
+    "adapter-montech-serial": {
+      "internalAllow": [
+        "station-core",
+        "station-ports",
+        "montech-codec"
+      ]
+    }
+  },
+  "pureForbidden": [
+    {
+      "regex": "\\basync\\s+fn\\b|\\.await\\b",
+      "why": "tầng thuần không dùng async"
+    },
+    {
+      "regex": "\\btokio\\b",
+      "why": "tầng thuần không phụ thuộc runtime"
+    },
+    {
+      "regex": "std::(fs|net|thread|process)\\b",
+      "why": "tầng thuần không làm I/O hay tạo thread"
+    },
+    {
+      "regex": "\\bunsafe\\b",
+      "why": "cấm unsafe (đã forbid ở workspace)"
+    }
+  ]
+}

@@ -3,6 +3,50 @@
 version = 4
 
 [[package]]
+name = "access-policy"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+]
+
+[[package]]
+name = "adapter-cloud-http"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+ "station-ports",
+ "station-testkit",
+]
+
+[[package]]
+name = "adapter-hikvision"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+ "station-ports",
+ "station-testkit",
+]
+
+[[package]]
+name = "adapter-montech-serial"
+version = "0.1.0"
+dependencies = [
+ "montech-codec",
+ "station-core",
+ "station-ports",
+ "station-testkit",
+]
+
+[[package]]
+name = "adapter-sqlite"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+ "station-ports",
+ "station-testkit",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -101,11 +145,20 @@ dependencies = [
 name = "edge-service"
 version = "0.1.0"
 dependencies = [
+ "access-policy",
+ "adapter-cloud-http",
+ "adapter-hikvision",
+ "adapter-montech-serial",
+ "adapter-sqlite",
  "montech-codec",
- "montech-sim",
+ "pairing-fsm",
  "pump-fsm",
- "thiserror",
- "tokio",
+ "station-core",
+ "station-ports",
+ "station-testkit",
+ "sync-fsm",
+ "sync-planner",
+ "topology-planner",
 ]
 
 [[package]]
@@ -581,16 +634,6 @@ dependencies = [
 [[package]]
 name = "montech-codec"
 version = "0.1.0"
-dependencies = [
- "thiserror",
-]
-
-[[package]]
-name = "montech-sim"
-version = "0.1.0"
-dependencies = [
- "montech-codec",
-]
 
 [[package]]
 name = "multiversion_no_op"
@@ -665,6 +708,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pairing-fsm"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -703,6 +753,9 @@ dependencies = [
 [[package]]
 name = "pump-fsm"
 version = "0.1.0"
+dependencies = [
+ "station-core",
+]
 
 [[package]]
 name = "quote"
@@ -835,9 +888,6 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "sandbox"
 version = "0.1.0"
 dependencies = [
- "montech-codec",
- "montech-sim",
- "pump-fsm",
  "tokio",
 ]
 
@@ -975,6 +1025,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "station-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "station-ports"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+]
+
+[[package]]
+name = "station-testkit"
+version = "0.1.0"
+dependencies = [
+ "montech-codec",
+ "station-core",
+ "station-ports",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1000,6 +1074,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sync-fsm"
+version = "0.1.0"
+dependencies = [
+ "station-core",
+]
+
+[[package]]
+name = "sync-planner"
+version = "0.1.0"
+dependencies = [
+ "station-core",
 ]
 
 [[package]]
@@ -1144,6 +1232,13 @@ dependencies = [
  "libc",
  "pin-project-lite",
  "tokio",
+]
+
+[[package]]
+name = "topology-planner"
+version = "0.1.0"
+dependencies = [
+ "station-core",
 ]
 
 [[package]]

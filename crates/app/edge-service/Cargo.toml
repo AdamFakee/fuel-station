@@ -1,0 +1,36 @@
+[package]
+name = "edge-service"
+description = "Chương trình chạy trên mini server: nối adapter vào port, điều phối các FSM, chạy các task nền."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+station-core.workspace = true
+station-ports.workspace = true
+montech-codec.workspace = true
+pairing-fsm.workspace = true
+pump-fsm.workspace = true
+access-policy.workspace = true
+sync-fsm.workspace = true
+sync-planner.workspace = true
+topology-planner.workspace = true
+adapter-hikvision.workspace = true
+adapter-montech-serial.workspace = true
+adapter-sqlite.workspace = true
+adapter-cloud-http.workspace = true
+
+[features]
+# Kênh quan sát cho công cụ dev (tools/dev-console): phát Event, Effect, khung RS-485, trạng thái FSM. Mặc định TẮT; bản triển khai không bật.
+debug = []
+
+[dev-dependencies]
+station-testkit.workspace = true
+
+[[bin]]
+name = "edge-service"
+path = "src/main.rs"

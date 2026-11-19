@@ -22,7 +22,7 @@ sandbox/
 | Giữ một thử nghiệm | Copy `examples/template.rs` → `examples/ten_cua_ban.rs`, chạy `cargo run -p sandbox --example ten_cua_ban` |
 | Thử async | Copy `examples/scratch_async.rs` |
 | Dùng thư viện mới | `cargo add -p sandbox ten-thu-vien` |
-| Dùng code của dự án | Đã có sẵn `montech_codec`, `pump_fsm`, `montech_sim`, `tokio`; xem ví dụ comment trong `template.rs` |
+| Dùng code của dự án | `cargo add -p sandbox --path crates/domain/station-core` (đổi đường dẫn theo crate muốn thử). Đã có sẵn `tokio` |
 
 Mẹo: đặt tên thử nghiệm theo bài (`l05_thu_hashmap.rs`) để sau này dễ tìm. Cài `cargo-watch` nếu
 muốn tự chạy lại mỗi lần lưu: `cargo install cargo-watch`, rồi `cargo watch -x "run -p sandbox"`.

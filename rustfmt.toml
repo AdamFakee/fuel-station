@@ -1,1 +1,7 @@
 max_width = 100
+
+# Thứ tự import (std, ngoài, workspace, crate) và imports_granularity chỉ có ở rustfmt NIGHTLY.
+# Dự án ghim toolchain stable nên không bật. Giữ thứ tự bằng review: xem docs/08-conventions.md mục 3.
+# group_imports = "StdExternalCrate"
+# imports_granularity = "Module"
+

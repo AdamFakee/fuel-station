@@ -1,0 +1,18 @@
+[package]
+name = "adapter-montech-serial"
+description = "Gửi và nhận khung RS-485 với bộ số Montech qua cổng serial. Cài port `PumpDriver`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+station-core.workspace = true
+station-ports.workspace = true
+montech-codec.workspace = true
+
+[dev-dependencies]
+station-testkit.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "access-policy"
+description = "Luật hợp lệ: nhận kết quả tra cứu một người và quyết định chấp nhận hay từ chối."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+station-core.workspace = true

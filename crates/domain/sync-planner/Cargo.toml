@@ -1,0 +1,13 @@
+[package]
+name = "sync-planner"
+description = "Hàm thuần: từ các bản ghi cần đẩy, sinh danh sách lệnh xuống máy chấm công theo đúng thứ tự."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+station-core.workspace = true

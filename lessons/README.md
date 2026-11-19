@@ -26,8 +26,9 @@ cargo run -p lessons --example l00_hello
 **Luyện tay:** sau mỗi nhóm bài, làm bộ bài tập tương ứng trong [`sandbox/`](../sandbox/README.md)
 (có test tự chấm, có đáp án tham khảo) và dùng `sandbox/examples/` làm chỗ nháp.
 
-Sau bài 11 hãy đọc mã dự án thật: `crates/montech-codec`, `crates/pump-fsm`, `crates/montech-sim`,
-`crates/edge-service`.
+Sau bài 11 hãy tự viết mã dự án thật: bắt đầu từ `crates/domain/station-core` (đã có nền tảng lỗi, đơn vị, định danh làm
+mẫu), rồi `crates/domain/montech-codec` và `crates/domain/pump-fsm` (đang là khung rỗng có sẵn danh sách test cần viết).
+Đọc `crates/README.md` trước.
 
 ## Cách học mỗi bài (20-40 phút)
 

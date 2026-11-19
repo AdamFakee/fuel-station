@@ -1,0 +1,17 @@
+[package]
+name = "adapter-cloud-http"
+description = "Nói chuyện với cloud: kéo thay đổi danh mục và đẩy outbox. Cài `MasterDataSource` và `CloudSink`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+station-core.workspace = true
+station-ports.workspace = true
+
+[dev-dependencies]
+station-testkit.workspace = true

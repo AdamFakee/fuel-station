@@ -1,0 +1,7 @@
+# Tầng adapters: được làm I/O. Giữ các thiết lập chung (cho phép unwrap, expect trong test).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true

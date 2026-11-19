@@ -1,0 +1,18 @@
+[package]
+name = "station-core"
+description = "Kiểu dữ liệu dùng chung và nền tảng lỗi: định danh, đơn vị, Credential, Person, lỗi chung."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde = { workspace = true, optional = true }
+
+[features]
+# Bật khi cần gửi kiểu của lõi qua cầu nối (công cụ dev, API). Mặc định TẮT để lõi gọn.
+serde = ["dep:serde"]

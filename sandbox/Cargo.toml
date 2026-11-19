@@ -7,6 +7,3 @@ publish.workspace = true
 # Chỗ nháp: thoải mái thêm thư viện vào đây khi muốn thử (cargo add -p sandbox ten-thu-vien).
 [dependencies]
 tokio.workspace = true
-montech-codec.workspace = true
-montech-sim.workspace = true
-pump-fsm.workspace = true
