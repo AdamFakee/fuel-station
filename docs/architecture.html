@@ -421,7 +421,7 @@ const INFO={
   note:['Chạy một task cho mỗi cột bơm.','Không chứa luật nghiệp vụ: luật nằm trong FSM.','Các FSM không biết nhau, chỉ main nối chúng.']},
  pair:{role:'Ghép tài xế và xe trong cửa sổ 60 giây. Hàm thuần: (state, event) → (state mới, effect).',
   in:['Event::Credential (mặt, thẻ)','Event::Tick','Event::Reset'],
-  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)'],
+  out:['State nằm yên: Idle, HaveDriver, HaveVehicle (Paired và Expired là Effect, máy tự về Idle)','Effect::Authorize(tài xế, xe)'],
   note:['Thẻ của tài xế quẹt như thẻ xe thì bị bỏ qua.','Không gọi I/O, test bằng cargo test.']},
  pfsm:{role:'Quyết định khi nào mở khóa, chờ, bơm và khóa lại. Luôn ưu tiên khóa.',
   in:['Event::Authorized','Event::Reply (ack, trạng thái bộ số)','Event::Tick','Event::Cancel, Retry'],
@@ -441,7 +441,7 @@ Object.assign(INFO,{
   note:['Lượng xăng không giới hạn nên không có luật hạn mức.','Tách khỏi pairing-fsm để test riêng từng luật.','Đổi luật (thêm khung giờ được đổ chẳng hạn) không đụng FSM.','Không I/O.']},
  pair:{role:'Ghép tài xế và xe trong cửa sổ 60 giây. Chỉ nhận những gì đã được xác minh. Hàm thuần: (state, event) → (state mới, effect).',
   in:['Event::Identified(Person) khi đã qua Directory và access-policy','Event::Rejected(lý do)','Event::Tick','Event::Reset'],
-  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)','Effect::Announce(Rejected) và ghi log khi bị từ chối'],
+  out:['State nằm yên: Idle, HaveDriver, HaveVehicle (Paired và Expired là Effect, máy tự về Idle)','Effect::Authorize(tài xế, xe)','Effect::SessionExpired(bên đang chờ)','Effect::Announce(Rejected)'],
   note:['Không bao giờ nhận Credential thô chưa xác minh.','Không gọi I/O, test bằng cargo test.']},
  main:{role:'Composition root: nơi duy nhất biết mọi thứ. Nối adapter vào port, đưa Event vào FSM, thực thi Effect ra.',
   in:['Credential từ IdentitySource','Person hoặc Unknown từ Directory','Reply, Status từ PumpDriver','Tick từ Clock','Cấu hình config.toml'],
@@ -473,8 +473,8 @@ Object.assign(INFO,{
   note:['kind do ta đặt khi đăng ký người hoặc xe, không lấy từ máy chấm công.','Không đọc được dữ liệu thì từ chối, không cho qua (fail closed).','Chỉ đọc. Thật: adapter-sqlite. Test: InMemoryDirectory.']},
  pair:{role:'Ghép một tài xế và một xe trong cửa sổ 60 giây. Ghép theo Person.kind, không theo cách xác thực. Hàm thuần: (state, event) → (state mới, effect).',
   in:['Event::Identified(Person) khi đã qua Directory và access-policy','Event::Rejected(lý do)','Event::Tick','Event::Reset'],
-  out:['State: Idle, HaveDriver, HaveVehicle, Paired, Expired','Effect::Authorize(tài xế, xe)','Effect::Announce(Rejected) và ghi log khi bị từ chối'],
-  note:['kind=Driver (bằng mặt hoặc thẻ) vào ô tài xế, kind=Vehicle vào ô xe.','Không bao giờ nhận Credential thô chưa xác minh.','Không gọi I/O, test bằng cargo test.']}
+  out:['State nằm yên: Idle, HaveDriver, HaveVehicle (Paired và Expired là Effect, máy tự về Idle)','Effect::Authorize(tài xế, xe)','Effect::SessionExpired(bên đang chờ)','Effect::Announce(Rejected)'],
+  note:['kind=Driver (bằng mặt hoặc thẻ) vào ô tài xế, kind=Vehicle vào ô xe.','Cửa sổ 60 s kiểm trên MỌI sự kiện có thời điểm, không phụ thuộc Tick.','Đủ cặp thì sinh Authorize rồi tự về Idle, không cần Reset.','Không bao giờ nhận Credential thô chưa xác minh.','Không gọi I/O, test bằng cargo test.']}
 });
 /* thông tin các module của sơ đồ đồng bộ: dùng thay INFO khi đang xem luồng 6 đến 8 */
 const INFO_SYNC={
@@ -611,7 +611,7 @@ const SCEN=[
  {k:'in',title:'Dữ liệu cục bộ trả lời',route:['db','sql','pdir','main'],label:'Person{kind=Driver, còn hạn}',text:'Vai trò (tài xế hay xe) nằm ở đây: trường kind do ta đặt lúc đăng ký trong dữ liệu cục bộ, tra theo mã số. Không tìm thấy, hoặc không đọc được, thì coi như không hợp lệ (fail closed).'},
  {k:'in',title:'access-policy kiểm tra luật',route:['main','policy','main'],label:'check(Person, Face) → Accept',text:'Luật là hàm thuần trong lõi: đúng loại (tài xế hay xe), còn hạn, không bị cấm. Lượng xăng không giới hạn nên không có luật hạn mức. Tách riêng khỏi pairing-fsm nên test từng luật bằng cargo test.'},
  {k:'in',title:'main chuyển cho pairing-fsm',route:['main','pair'],label:'Event::Identified(driver)',set:{pair:'HaveDriver'},text:'Chỉ khi đã được xác minh mới đưa vào FSM. FSM là hàm thuần: (state, event) → (state mới, các effect). Mới có tài xế nên chuyển sang HaveDriver, còn đợi thẻ xe.'},
- {k:'in',title:'Tài xế quẹt thẻ xe',route:['term','hik','pid','main','pair'],label:'Credential{Card, id=3862…}',set:{pair:'Paired'},text:'Máy chỉ báo "một thẻ hợp lệ". Directory tra ra thẻ này thuộc Person có kind=Vehicle, đó mới là lý do nó được tính là xe (hoạt ảnh rút gọn bước tra cứu). Tới trong cửa sổ 60 giây nên pairing-fsm đã có đủ cặp tài xế và xe.'},
+ {k:'in',title:'Tài xế quẹt thẻ xe',route:['term','hik','pid','main','pair'],label:'Credential{Card, id=3862…}',set:{pair:'Idle'},text:'Máy chỉ báo "một thẻ hợp lệ". Directory tra ra thẻ này thuộc Person có kind=Vehicle, đó mới là lý do nó được tính là xe (hoạt ảnh rút gọn bước tra cứu). Tới trong cửa sổ 60 giây nên pairing-fsm có đủ cặp tài xế và xe: nó tự về Idle và trả Effect Authorize (bước kế tiếp).'},
  {k:'out',title:'pairing-fsm trả về một Effect, không tự mở khóa',route:['pair','main'],label:'Effect::Authorize(ctx)',set:{pair:'Idle'},text:'FSM chỉ nói "tôi muốn mở khóa". Trong FSM không có dòng nào gọi serial hay HTTP, nên test bằng cargo test rất nhanh và không cần thiết bị.'},
  {k:'in',title:'main đưa lệnh cho pump-fsm',route:['main','pfsm'],label:'Event::Authorized',set:{pfsm:'ENABLING'},text:'main là người nối hai FSM. pairing-fsm và pump-fsm không biết nhau.'},
  {k:'out',title:'pump-fsm yêu cầu chuỗi lệnh mở khóa',route:['pfsm','main'],label:'Effect::Send(0x01,0x02,0x03)',text:'Chuỗi bắt buộc: 0x01 ON, 0x02 ON, rồi 0x03 đặt lít. Thiếu một lệnh thì bộ số có thể kẹt ở trạng thái "Khởi động".'},
