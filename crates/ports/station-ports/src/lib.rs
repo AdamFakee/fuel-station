@@ -14,6 +14,11 @@
 //! Chi tiết ở `README.md` cùng thư mục.
 
 #![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
+// Ngoại lệ có chủ ý của riêng crate này: mỗi port là một thư mục `<port>/` chứa `mod.rs` (trait) và `tests.rs` (test) cạnh nhau cho dễ theo dõi.
+#![allow(
+    clippy::mod_module_files,
+    reason = "mỗi port một thư mục, trait ở mod.rs và test ở tests.rs cùng thư mục"
+)]
 
 pub mod announcer;
 pub mod audit_log;

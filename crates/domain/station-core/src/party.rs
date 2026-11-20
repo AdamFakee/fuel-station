@@ -24,6 +24,18 @@ pub enum Method {
     Fingerprint,
 }
 
+/// Thứ mà một lần xác thực đưa ra: cách xác thực và mã số. KHÔNG nói đó là tài xế hay xe (việc đó do `Directory` tra ra).
+///
+/// `external_id` là cardNo (thẻ) hoặc employeeNo (mặt, vân tay), đúng như máy chấm công báo.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Credential {
+    /// Cách xác thực.
+    pub method: Method,
+    /// Mã số do máy chấm công báo.
+    pub external_id: String,
+}
+
 /// Thông tin đối tượng sau khi đã xác thực thành công.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]

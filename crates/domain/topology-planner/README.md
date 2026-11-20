@@ -72,7 +72,7 @@ Bí mật: `never_includes_terminal_password_in_debug_output`.
 ## Ghi chú
 
 - Triển khai đầu tiên: 3 trụ. Cấu hình lấy từ server, **không sửa tại máy cục bộ**. Chi tiết: `docs/07-local-data.md` mục 2.4.
-- **`Password`** là kiểu riêng: `Debug` luôn in `Password(***)`; chỉ `expose()` mới lấy được giá trị thật (dùng ở chỗ đăng nhập máy chấm công).
+- **`Password`** là `Secret` của `station-core` (dùng chung với `station-ports`): `Debug` luôn in `Secret(***)`; chỉ `expose()` mới lấy được giá trị thật (dùng ở chỗ đăng nhập máy chấm công).
   Thông báo lỗi cũng không bao giờ chứa mật khẩu.
 - **Hai mức "an toàn" khác nhau** (`PumpActivity`): đóng cổng COM hay dừng trụ cần trụ **không đang bơm**; nối lại máy chấm công cần **không có
   phiên đang chờ ghép cặp** (nối lại giữa chừng sẽ mất lượt quẹt đầu, còn trụ đang bơm thì không ảnh hưởng vì đã được cấp quyền).

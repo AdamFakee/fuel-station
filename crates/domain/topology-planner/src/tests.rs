@@ -435,7 +435,7 @@ fn never_includes_terminal_password_in_debug_output() {
         !text.contains("secret-pass"),
         "mật khẩu lọt ra Debug: {text}"
     );
-    assert!(text.contains("Password(***)"));
+    assert!(text.contains("Secret(***)"));
     // Giá trị thật vẫn lấy được ở nơi cần đăng nhập
     assert_eq!(
         desired.terminal.expect("có máy").password.expose(),

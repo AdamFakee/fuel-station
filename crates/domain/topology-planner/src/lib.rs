@@ -30,34 +30,13 @@
 )]
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::hash::Hash;
 
 use station_core::{PumpId, SensorSerial, TerminalId};
 use thiserror::Error;
 
-/// Mật khẩu máy chấm công. `Debug` luôn in `***` để không lọt ra log.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Password(String);
-
-impl Password {
-    /// Tạo từ chuỗi.
-    pub fn new(secret: impl Into<String>) -> Self {
-        Self(secret.into())
-    }
-
-    /// Lấy giá trị thật. Chỉ gọi ở chỗ cần đăng nhập vào máy chấm công, không bao giờ để ghi log.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Password {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Password(***)")
-    }
-}
+/// Mật khẩu máy chấm công: dùng chung kiểu `Secret` của `station-core` (`Debug` luôn in `Secret(***)`).
+pub use station_core::Secret as Password;
 
 /// Cảm biến của một trụ (bộ số Montech, nói chuyện qua cổng COM).
 #[derive(Debug, Clone, PartialEq, Eq)]

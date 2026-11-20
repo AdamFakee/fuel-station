@@ -26,14 +26,16 @@
 mod error;
 mod ids;
 mod party;
+mod secret;
 mod units;
 
 pub use error::{ErrorKind, PortError, PortResult};
 pub use ids::{CredentialId, PartyId, PumpId, SensorSerial, SessionId, TerminalId};
 pub use party::{
-    CredentialStatus, IdentifiedParty, Method, PartyKind, PartyStatus, Person, RejectReason,
-    Resolved,
+    Credential, CredentialStatus, IdentifiedParty, Method, PartyKind, PartyStatus, Person,
+    RejectReason, Resolved,
 };
+pub use secret::Secret;
 pub use units::{DurationMs, Ml, TimeMs};
 
 #[cfg(test)]
