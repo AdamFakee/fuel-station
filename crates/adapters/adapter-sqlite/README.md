@@ -56,18 +56,19 @@ Cài các port lưu trữ bằng SQLite: Directory, SalesStore, AuditLog, Outbox
 - **PartyRepo:**
   - `apply` là một giao dịch: ghi danh mục, đặt dòng `terminal_sync` về `pending`, dời cursor; lỗi thì không ghi gì và cursor không dời.
   - Chỉ áp bản có `version` lớn hơn; `version` từ server phải từ 1 (0 nghĩa là "chưa từng đẩy").
-  - Hành động đồng bộ suy ra từ trạng thái: người `active` thì `Upsert`, `blocked` hoặc `inactive` thì `Delete`; credential `revoked` thì `Delete`.
+  - Hành động đồng bộ suy ra từ trạng thái: người `active` thì `Upsert`, `blocked` hoặc `inactive` thì `Delete`; credential `Upsert` chỉ khi **cả credential lẫn chủ của nó** còn hoạt động,
+    ngược lại là `Delete` (máy đòi có người trước rồi mới nhận thẻ và mặt, nên không đẩy thẻ của người không được đẩy).
   - Máy chấm công mới nhận TOÀN BỘ danh mục hiện có.
   - Người phải đứng trước credential của họ trong lô.
   - `command_for` dựng `TerminalCommand` từ dòng đồng bộ (mặt chưa có ảnh thì `Ok(None)`).
   - Đường chuyển trạng thái `terminal_sync` đi đúng trigger: `failed -> pending -> synced`, `pending -> failed -> dead`.
 
-## Test (54 test đạt, 1 còn `#[ignore]`)
+## Test (56 test đạt, 1 còn `#[ignore]`)
 
 `src/tests.rs` (chung: migration, ràng buộc schema, Directory, AuditLog, OutboxQueue) cùng hai file riêng cho dễ theo dõi:
 
 - `src/tests/sales_store.rs` (11 test): phiên, chuyển trạng thái, giờ và lịch sử, giao dịch nguyên tử, trùng, một giao dịch mỗi phiên, outbox.
-- `src/tests/party_repo.rs` (23 test): áp lô và cursor, bản cũ, hoàn tác khi lỗi, hành động xóa, máy mới, trạng thái đồng bộ, dựng lệnh, cấu hình trạm, ràng buộc trụ.
+- `src/tests/party_repo.rs` (25 test): áp lô và cursor, bản cũ, hoàn tác khi lỗi, hành động xóa (kể cả thẻ của người bị cấm), máy mới, trạng thái đồng bộ, dựng lệnh, cấu hình trạm, ràng buộc trụ.
 
 Còn `#[ignore]`: `passes_directory_contract_suite` (chờ `station-testkit` có bộ test hợp đồng).
 

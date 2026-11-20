@@ -69,8 +69,8 @@ Tổng 39 test, đều đạt (`cargo test -p station-ports`).
 
 ## Ghi chú
 
-- **Đồng bộ (`fn`) tạm thời:** đang chọn trait đồng bộ cho câu hỏi mở async hay sync. Đổi sang `async fn` thì chỉ sửa chữ ký, logic hợp đồng giữ nguyên, nhưng
-  phải cho phép thư viện đi kèm trong `scripts/deps-rules.json`. Cần chốt trước khi viết adapter.
+- **Đồng bộ (`fn`), đã chốt** (xem `docs/05-project-structure.md` mục 4): `edge-service` chạy bằng thread. Đổi sang `async fn` thì chỉ sửa chữ ký, logic hợp đồng giữ nguyên,
+  nhưng phải cho phép thư viện đi kèm trong `scripts/deps-rules.json`.
 - **Kiểu của port tách khỏi kiểu của FSM:** `DriverCommand`, `Prompt`, `SyncRecord`... có hình dạng giống `PumpCommand`, `PromptKind`, `Record` của `pump-fsm`, `sync-planner`
   theo ý đồ, vì port không được phụ thuộc domain. Nếu thấy trùng lặp phiền thì có thể đưa các enum dùng chung vào `station-core`.
 - **`SalesStore` có thêm `open_session` và `set_session_state`** so với README cũ: phiên đổ cần được lưu và có mã (`SessionId`) trước khi có giao dịch.

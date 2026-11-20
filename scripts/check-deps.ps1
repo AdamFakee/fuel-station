@@ -60,7 +60,7 @@ foreach ($pkg in $meta.packages) {
             }
         } else {
             $allowed = $extAllow
-            if ($isDev) { $allowed = $extAllow + $devExtAllow }
+            if ($isDev) { $allowed = @($extAllow) + @($devExtAllow) }  # @(): hai danh sách một phần tử mà không bọc thì thành cộng chuỗi ("*" + "*" = "**")
             $ok = ($allowed -contains '*') -or ($allowed -contains $name)
             if (-not $ok) { $errors.Add("$($pkg.name) [$layer]: thư viện ngoài '$name' chưa được phép ở tầng này. Được phép: " + ($allowed -join ', ') + ". Nếu thật sự cần, sửa scripts/deps-rules.json.") }
         }

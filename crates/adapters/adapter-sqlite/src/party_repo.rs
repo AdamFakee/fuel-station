@@ -164,10 +164,11 @@ impl PartyRepo for SqliteStore {
         let raw_rows = self.with_connection(|connection| {
             let mut statement = connection.prepare_cached(
                 "SELECT ts.terminal_id, ts.kind, ts.ref_id, ts.desired_version, ts.pushed_version, ts.attempts,
-                        p.status, c.status, c.method
+                        p.status, c.status, c.method, cp.status
                  FROM terminal_sync ts
                  LEFT JOIN party p ON ts.kind = 'party' AND p.id = ts.ref_id
                  LEFT JOIN credential c ON ts.kind = 'credential' AND c.id = ts.ref_id
+                 LEFT JOIN party cp ON cp.id = c.party_id
                  WHERE ts.state IN ('pending', 'failed') AND ts.next_attempt_at <= ?1
                  ORDER BY ts.terminal_id, ts.kind, ts.ref_id
                  LIMIT ?2",
@@ -183,6 +184,7 @@ impl PartyRepo for SqliteStore {
                     party_status: row.get(6)?,
                     credential_status: row.get(7)?,
                     credential_method: row.get(8)?,
+                    credential_party_status: row.get(9)?,
                 })
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -680,6 +682,8 @@ struct RawSync {
     party_status: Option<String>,
     credential_status: Option<String>,
     credential_method: Option<String>,
+    /// Trạng thái của người sở hữu credential (credential của người không còn hoạt động thì không được đẩy).
+    credential_party_status: Option<String>,
 }
 
 /// `None` nếu dòng nhắc tới thứ chưa đồng bộ được (vân tay).
@@ -704,9 +708,22 @@ fn into_sync_row(raw: RawSync) -> PortResult<Option<SyncRow>> {
                 .credential_method
                 .as_deref()
                 .ok_or_else(|| orphan(&raw))?;
-            let action = match credential_status_from_text(status)? {
-                station_core::CredentialStatus::Active => SyncAction::Upsert,
-                station_core::CredentialStatus::Revoked => SyncAction::Delete,
+            let owner_status = raw
+                .credential_party_status
+                .as_deref()
+                .ok_or_else(|| orphan(&raw))?;
+            // Credential chỉ được đẩy khi cả nó lẫn chủ của nó còn hoạt động: máy đòi có người trước rồi mới nhận thẻ và mặt.
+            let action = match (
+                credential_status_from_text(status)?,
+                party_status_from_text(owner_status)?,
+            ) {
+                (station_core::CredentialStatus::Active, station_core::PartyStatus::Active) => {
+                    SyncAction::Upsert
+                }
+                (station_core::CredentialStatus::Revoked, _)
+                | (_, station_core::PartyStatus::Blocked | station_core::PartyStatus::Inactive) => {
+                    SyncAction::Delete
+                }
             };
             let id = CredentialId(raw.ref_id);
             match method_from_text(method)? {

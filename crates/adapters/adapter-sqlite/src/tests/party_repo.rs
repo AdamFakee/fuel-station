@@ -326,6 +326,66 @@ fn revoked_credential_and_blocked_person_become_delete_actions() {
     );
 }
 
+/// thẻ và mặt của người bị cấm cũng là hành động xóa (máy đòi có người trước rồi mới nhận thẻ, nên không đẩy thẻ của người không được đẩy)
+#[test]
+fn credentials_of_a_blocked_person_become_delete_actions() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![
+            party_with(person(5, PartyKind::Driver, PartyStatus::Blocked), 1),
+            card(50, 5, "BLOCKEDCARD", 1),
+            credential(51, 5, Method::Face, "p5", CredentialStatus::Active, 1),
+        ],
+        "c1",
+    );
+
+    let rows = pending(&store);
+
+    let action_of = |record: SyncRecord| {
+        rows.iter()
+            .find(|r| r.key.record == record)
+            .map(|r| r.action)
+    };
+    assert_eq!(
+        action_of(SyncRecord::Card(CredentialId(50))),
+        Some(SyncAction::Delete)
+    );
+    assert_eq!(
+        action_of(SyncRecord::Face(CredentialId(51))),
+        Some(SyncAction::Delete)
+    );
+}
+
+/// người được bỏ cấm thì thẻ của họ lại được đẩy
+#[test]
+fn credentials_are_pushed_again_when_the_person_is_unblocked() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![
+            party_with(person(5, PartyKind::Driver, PartyStatus::Blocked), 1),
+            card(50, 5, "C", 1),
+        ],
+        "c1",
+    );
+    apply(
+        &store,
+        vec![party_with(
+            person(5, PartyKind::Driver, PartyStatus::Active),
+            2,
+        )],
+        "c2",
+    );
+
+    let rows = pending(&store);
+
+    let card_row = rows
+        .iter()
+        .find(|r| r.key.record == SyncRecord::Card(CredentialId(50)))
+        .expect("có dòng thẻ");
+    assert_eq!(card_row.action, SyncAction::Upsert);
+}
 /// vân tay chưa đồng bộ được: không sinh dòng đồng bộ
 #[test]
 fn fingerprint_credentials_are_not_queued_for_sync() {

@@ -23,6 +23,9 @@ adapter-hikvision.workspace = true
 adapter-montech-serial.workspace = true
 adapter-sqlite.workspace = true
 adapter-cloud-http.workspace = true
+log.workspace = true
+thiserror.workspace = true
+ctrlc.workspace = true
 
 [features]
 # Kênh quan sát cho công cụ dev (tools/dev-console): phát Event, Effect, khung RS-485, trạng thái FSM. Mặc định TẮT; bản triển khai không bật.
@@ -30,6 +33,7 @@ debug = []
 
 [dev-dependencies]
 station-testkit.workspace = true
+rusqlite.workspace = true
 
 [[bin]]
 name = "edge-service"

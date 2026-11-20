@@ -96,10 +96,13 @@ chế độ giả lập có thể bơm credential giả và tua thời gian. Ả
 | # | Câu hỏi | Ảnh hưởng | Ở đâu |
 |---|---|---|---|
 | 1 | `Event` và `Effect` dùng **một enum chung** ở `station-core`, hay **mỗi FSM tự định nghĩa** rồi `edge-service` ánh xạ? | Chung: main đơn giản nhưng các FSM bị gắn với nhau. Riêng: tách bạch hơn nhưng phải viết bước ánh xạ | `station-core/README.md` |
+|   | **ĐÃ CHỌN: mỗi FSM tự định nghĩa**, `edge-service` ánh xạ ở `mapping.rs` (`pump-fsm` và `PumpDriver` có kiểu riêng, đổi qua lại một chỗ). | Các FSM không gắn với nhau; chi phí là một file ánh xạ nhỏ, có test qua các luồng | `edge-service/src/mapping.rs` |
 | 2 | Port là **đồng bộ** hay **`async fn`**? | Ảnh hưởng mọi adapter và `edge-service`; nếu async thì phải cho phép thư viện đi kèm trong `deps-rules.json` | `station-ports/README.md` |
+|   | **ĐÃ CHỌN: đồng bộ** (`fn`), `edge-service` dùng thread và channel: mỗi trụ một thread; test chạy chế độ inline không thread nên xác định. Lý do: quy mô 3 trụ, các adapter (cổng COM, `ureq`, SQLite) vốn là chặn (blocking), và test đơn giản hơn nhiều. Cần `async` thì sửa chữ ký port, logic giữ nguyên. | Không cần tokio ở lõi; tầng app vẫn có thể thêm tokio sau | `edge-service/README.md` |
 | 3 | Người cùng loại tới lần hai trong `pairing-fsm`: thay thế, bỏ qua, hay báo lỗi? | hành vi ghép cặp | `pairing-fsm/README.md` |
 | 4 | `WrongKind` trong `access-policy` còn cần không? | DB đã chặn xe có mặt/vân tay | `access-policy/README.md` |
 | 5 | Chọn thư viện log (đề xuất `tracing`) | chỉ dùng ở adapters, app | `docs/08-conventions.md` |
+|   | **ĐÃ CHỌN tạm: crate `log`** (facade, không ép runtime); `main` có bộ ghi stderr tối giản. Đổi sang `tracing` sau thì chỉ sửa `main` và các lời gọi `log::...` | Lõi không ghi log | `edge-service/src/main.rs` |
 | 6 | Các điểm cần chốt về dữ liệu và đồng bộ | xem mục 8 của `docs/07-local-data.md` | `docs/07-local-data.md` |
 
 ## 5. Quản lý phiên bản và git

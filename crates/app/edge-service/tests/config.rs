@@ -1,0 +1,99 @@
+//! Cấu hình cục bộ tối thiểu.
+
+use edge_service::config::{ConfigError, EdgeConfig};
+
+const MINIMAL: &str = "
+# edge.conf
+server_url = https://cloud.example.com
+station_id = TRAM-01
+token      = bi-mat
+data_dir   = C:\\fuel-station\\data
+";
+
+/// đủ bốn khóa bắt buộc, còn lại dùng mặc định
+#[test]
+fn parses_the_minimal_config_with_defaults() {
+    let config = EdgeConfig::parse(MINIMAL).expect("hợp lệ");
+
+    assert_eq!(config.server_url, "https://cloud.example.com");
+    assert_eq!(config.station_id, "TRAM-01");
+    assert_eq!(config.token.expose(), "bi-mat");
+    assert_eq!(config.data_dir.to_string_lossy(), "C:\\fuel-station\\data");
+    assert_eq!(
+        (
+            config.max_limit_ml,
+            config.step_interval_ms,
+            config.utc_offset_minutes
+        ),
+        (500_000, 500, 420)
+    );
+}
+
+/// khóa tùy chọn và chú thích cuối dòng
+#[test]
+fn optional_keys_and_trailing_comments_work() {
+    let text = format!(
+        "{MINIMAL}\nmax_limit_ml = 200000 # 200 lít\nstep_interval_ms = 250\nutc_offset_min = 0\n"
+    );
+
+    let config = EdgeConfig::parse(&text).expect("hợp lệ");
+
+    assert_eq!(
+        (
+            config.max_limit_ml,
+            config.step_interval_ms,
+            config.utc_offset_minutes
+        ),
+        (200_000, 250, 0)
+    );
+    assert_eq!(config.service_settings().controller.limit.0, 200_000);
+}
+
+/// không có trụ, cổng COM hay máy chấm công trong cấu hình cục bộ: thêm vào là lỗi (khóa lạ), vì chúng chỉ do server cấp
+#[test]
+fn station_hardware_cannot_be_configured_locally() {
+    let text = format!("{MINIMAL}\ncom_port = COM3\n");
+
+    let error = EdgeConfig::parse(&text).expect_err("khóa lạ");
+
+    assert!(matches!(error, ConfigError::UnknownKey { ref key, .. } if key == "com_port"));
+}
+
+/// thiếu khóa bắt buộc, dòng sai, số sai
+#[test]
+fn reports_missing_keys_bad_lines_and_bad_numbers() {
+    assert_eq!(
+        EdgeConfig::parse("server_url = x\nstation_id = y\ntoken = z")
+            .expect_err("thiếu")
+            .to_string(),
+        "thiếu khóa bắt buộc \"data_dir\""
+    );
+    assert!(matches!(
+        EdgeConfig::parse("khong co dau bang").expect_err("sai dòng"),
+        ConfigError::BadLine { line: 1, .. }
+    ));
+    let bad_number = format!("{MINIMAL}\nmax_limit_ml = nhieu\n");
+    assert!(matches!(
+        EdgeConfig::parse(&bad_number).expect_err("số sai"),
+        ConfigError::BadNumber { .. }
+    ));
+}
+
+/// token không lọt ra Debug
+#[test]
+fn the_token_never_appears_in_debug_output() {
+    let config = EdgeConfig::parse(MINIMAL).expect("hợp lệ");
+
+    let text = format!("{config:?}");
+
+    assert!(!text.contains("bi-mat"), "token lọt ra: {text}");
+}
+
+/// tệp không tồn tại là lỗi rõ ràng
+#[test]
+fn a_missing_file_is_reported() {
+    let error =
+        EdgeConfig::load(std::path::Path::new("khong-ton-tai.conf")).expect_err("không có tệp");
+
+    assert!(matches!(error, ConfigError::Unreadable { .. }));
+}
