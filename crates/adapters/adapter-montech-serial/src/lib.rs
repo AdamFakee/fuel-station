@@ -19,5 +19,8 @@ mod driver;
 mod echo;
 mod transport;
 
+pub use driver::{DEFAULT_REPLY_TIMEOUT, MontechPumpDriver};
+pub use transport::{DEFAULT_BAUD, SerialTransport, Transport};
+
 #[cfg(test)]
 mod tests;

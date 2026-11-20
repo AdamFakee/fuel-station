@@ -6,26 +6,28 @@ Nói chuyện ISAPI với máy chấm công Hikvision: nhận event, phát âm t
 
 ## Input
 
-- Cấu hình máy chấm công (từ server): IP, cổng, https, tên đăng nhập, mật khẩu.
-- Event thô từ `alertStream` (JSON, multipart) và truy vấn bù `AcsEvent`.
-- `Notice` cần phát (từ port `Announcer`).
-- `TerminalOp` (từ port `TerminalAdmin`).
+- Cấu hình máy chấm công (từ server): IP, cổng, https, tên đăng nhập, mật khẩu (`TerminalEndpoint`).
+- Luồng `alertStream` (multipart, mỗi sự kiện một phần JSON).
+- `Prompt` cần phát (từ port `Announcer`).
+- `TerminalCommand` (từ port `TerminalAdmin`).
 
 ## Output
 
-- `Credential { cách, mã số, thời điểm, event serial }` cho `IdentitySource`.
-- Luồng âm thanh G.711 µ-law 8 kHz xuống loa (TwoWayAudio).
-- Kết quả từng lệnh ISAPI dạng `PortResult`.
+- `IdentityEvent { terminal, credential, received_at, terminal_serial, terminal_time }` cho `IdentitySource`. `received_at` là giờ của **ta** (từ `Clock`), không phải giờ ghi trên sự kiện của máy.
+- Luồng âm thanh G.711 µ-law 8 kHz xuống loa (TwoWayAudio), đúng nhịp 160 byte mỗi 20 ms.
+- Kết quả từng lệnh ISAPI dạng `PortResult`: 5xx và mất kết nối là lỗi thử lại được; 4xx, `statusCode` khác 1 là `Rejected`.
 
 ## Không làm
 
 - Gán vai trò tài xế hay xe (không biết, việc của `Directory`).
 - Quyết định ghép hay mở khóa.
 - Gọi adapter khác.
+- Ghi mật khẩu ra log (kiểu `Secret`, `Debug` luôn che).
 
 ## Phụ thuộc
 
 - Crate trong workspace được phép: `station-core`, `station-ports`
+- Thư viện ngoài: `ureq` (HTTP), `md-5` (Digest), `serde_json`.
 - Dev-dependency: `station-testkit`
 - Luật đầy đủ: `scripts/deps-rules.json`. `scripts/check.ps1` kiểm tra.
 
@@ -33,30 +35,55 @@ Nói chuyện ISAPI với máy chấm công Hikvision: nhận event, phát âm t
 
 | Module | Việc |
 |---|---|
-| `digest` | Xác thực Digest (RFC 7616), tính header Authorization. |
-| `alert_stream` | Kết nối `alertStream`, tách multipart, nối lại khi ngắt, bù event bị lọt bằng `AcsEvent`. Cài `IdentitySource`. |
-| `event_mapper` | Dịch event thô (major/minor) thành `Credential`. Bảng: 5/0x01 thẻ hợp lệ, 5/0x26 vân tay khớp, 5/0x4B mặt khớp; 5/0x09, 5/0x27, 5/0x4C, 5/0x31 là thất bại. |
-| `announcer` | TwoWayAudio: `open`, đẩy khung 160 byte mỗi 20 ms, `close`. Cài `Announcer`. |
-| `terminal_admin` | ISAPI `UserInfo/SetUp`, `CardInfo/SetUp`, `FDSetUp`, xóa bằng PUT (timeout 60 s). Cài `TerminalAdmin`. |
-| `g711` | Đổi PCM 16-bit 8 kHz sang G.711 µ-law. |
+| `digest` | Xác thực Digest (RFC 2617 và 7616, MD5, `qop=auth`): tách thử thách, tính `Authorization`. Thuần. |
+| `http` | Trait `Http` (gửi một yêu cầu) và `StreamOpener` (mở `alertStream`), kiểu `HttpRequest`/`HttpResponse`; `UreqHttp` là bản thật dùng `ureq` kèm Digest. Hai trait này **nội bộ của adapter** để test không cần máy. |
+| `pacing` | `PacedReader` đưa dữ liệu ra từng khung đúng mốc thời gian **tuyệt đối** (`n x 20 ms`, không trôi); `Ticker` giả trong test. |
+| `event_mapper` | Dịch event thô: 5/0x01 thẻ, 5/0x26 vân tay, 5/0x4B mặt khớp thành `Credential`; 5/0x09, 0x27, 0x4C, 0x31 là máy tự từ chối; còn lại bỏ qua. Thuần. |
+| `alert_stream` | `MultipartReader` (tách phần, chịu được thân nhị phân và thiếu `Content-Length`), `process_stream` (lọc, dịch, loại trùng theo `serialNo`), `HikvisionIdentitySource` (luồng nền tự nối lại, cài `IdentitySource`). |
+| `terminal_admin` | `HikvisionTerminalAdmin` cài `TerminalAdmin`: dựng yêu cầu ISAPI cho từng lệnh (xem bảng dưới), tải ảnh mặt qua `ImageFetcher`. |
+| `announcer` | `HikvisionAnnouncer` cài `Announcer`: `open`, gửi âm thanh đúng nhịp, `close` (luôn đóng kênh). `PromptAudio` cấp âm thanh; `BeepAudio` bíp theo kiểu thông báo. |
+| `g711` | PCM 16 bit sang µ-law, sinh tiếng bíp và khoảng lặng. |
 
-## Test cần có
+## Lệnh ISAPI
 
-Đã có chỗ trong `src/tests.rs`, đánh dấu `#[ignore]`. Viết xong thì bỏ `ignore`.
+| `TerminalCommand` | Yêu cầu | Chờ |
+|---|---|---|
+| `UpsertPerson` | `PUT /ISAPI/AccessControl/UserInfo/SetUp?format=json` (hiệu lực theo giờ địa phương của máy) | 15 s |
+| `DeletePerson` | `PUT /ISAPI/AccessControl/UserInfo/Delete?format=json` | 60 s |
+| `UpsertCard` | `PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json` | 15 s |
+| `DeleteCard` | `PUT /ISAPI/AccessControl/CardInfo/Delete?format=json` | 60 s |
+| `UpsertFace` | `PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json` (multipart: `FaceDataRecord` JSON + `FaceImage` JPEG) | 60 s |
+| `DeleteFace` | `PUT /ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=1&faceLibType=blackFD` | 60 s |
 
-- [ ] `maps_face_match_event_to_face_credential`: 5/0x4B -> Credential Face, mã số = employeeNo
-- [ ] `maps_card_event_to_card_credential`: 5/0x01 -> Credential Card, mã số = cardNo
-- [ ] `maps_fingerprint_match_event`: 5/0x26 -> Credential Fingerprint
-- [ ] `ignores_door_and_other_non_identity_events`: 5/21, 5/22 và các event không phải xác thực bị bỏ qua
-- [ ] `deduplicates_event_seen_via_stream_and_backfill`: cùng serial không phát hai lần
-- [ ] `digest_header_matches_known_vector`: so với vector Digest đã biết
-- [ ] `g711_encodes_known_samples`: mẫu PCM -> µ-law đúng giá trị
-- [ ] `announcer_sends_160_byte_frames_in_realtime_pacing`: khung 160 byte, nhịp 20 ms (dùng bộ đếm giờ giả)
-- [ ] `delete_card_uses_put_with_long_timeout`: xóa dùng PUT, timeout 60 s
-- [ ] `hardware_alert_stream_receives_event_when_face_scanned`: cần thiết bị thật
-- [ ] `hardware_two_way_audio_plays_beep`: cần thiết bị thật
+Phát âm thanh (kênh 1): `PUT .../TwoWayAudio/channels/1/open`, rồi `PUT .../audioData` (chunked, 160 byte mỗi 20 ms), rồi `PUT .../close`.
+
+Định dạng JSON lấy từ `docs/isapi/` (Person-Based Access Control: `JSON_UserInfo`, `JSON_CardInfo`, `JSON_UserInfoDelCond`, `JSON_CardInfoDelCond`, `JSON_DelFaceRecord`).
+
+## Test (47 test đạt, 2 cần thiết bị thật)
+
+Chia theo phần, mỗi phần một file trong `src/tests/`:
+
+- `digest.rs` (5): so với vector RFC 2617 (`6629fae4...`) và RFC 2069, tách header thật của máy, từ chối header sai, mật khẩu không lọt ra header.
+- `g711.rs` (4): mẫu PCM sang µ-law đúng giá trị chuẩn, độ dài bíp, khoảng lặng.
+- `event_mapper.rs` (8): thẻ, vân tay, mặt, `employeeNo` dạng số, bỏ sự kiện cửa, máy tự từ chối, thiếu mã số, JSON hỏng.
+- `alert_stream.rs` (9): tách multipart (kể cả ảnh có chuỗi giống dòng phân cách, thiếu `Content-Length`, luồng bị cắt), lọc ảnh và XML, loại trùng theo serial, sự kiện hỏng không dừng luồng, luồng nền tự nối lại và không phát lại sự kiện đã thấy.
+- `terminal_admin.rs` (10): JSON từng lệnh, hiệu lực theo giờ địa phương, multipart của mặt, xóa dùng PUT chờ 60 s, phân loại phản hồi, máy lạ, đổi giờ địa phương (năm nhuận, qua nửa đêm).
+- `announcer.rs` (7): thứ tự mở, gửi, đóng; khung 160 byte mỗi 20 ms; luôn đóng kênh khi gửi lỗi; mở bị từ chối thì dừng; mỗi thông báo một âm riêng.
+- `pacing.rs` (4): mốc `0, 20, 40 ms`, đủ dữ liệu theo thứ tự, bộ đệm nhỏ không mất byte.
+
+Cần máy thật (`#[ignore = "hardware"]`, chạy bằng `cargo test -- --ignored`): `hardware_alert_stream_receives_event_when_face_scanned`, `hardware_two_way_audio_plays_beep`.
+
+## Chưa làm hoặc chưa kiểm chứng
+
+- **`UreqHttp` chưa chạy trên máy thật** (không có máy trong lúc viết): chỉ biên dịch và qua clippy. Phần logic (Digest, dựng yêu cầu, tách luồng, nhịp phát) đã test; còn các điểm chỉ máy thật mới xác nhận được: tên phần multipart của `FDSetUp` (`FaceDataRecord`, `FaceImage`), việc `ureq` gửi từng khung ngay (không gộp) khi phát âm thanh, và firmware có báo `employeeNoString` hay `employeeNo`.
+- **Chưa bù sự kiện `AcsEvent` bị lỡ khi đứt kết nối.** Hiện chỉ có `alertStream` và loại trùng; sự kiện xảy ra lúc đứt thì mất.
+- **Chưa thu nhỏ ảnh mặt** trước khi đẩy (`docs/07-local-data.md` mục 2.3): ảnh phải đã đúng cỡ máy chấp nhận.
+- **Chưa có giọng nói:** `BeepAudio` chỉ bíp. Muốn đọc câu cần cài `PromptAudio` đọc tệp âm thanh G.711 đã ghi sẵn.
+- **Sự kiện máy tự từ chối** (không quyền, mặt không khớp...) được nhận biết nhưng chưa chuyển cho lõi, vì `IdentityEvent` chỉ mô tả credential được xuất trình.
+- **Vân tay chưa đẩy xuống máy** (cách đẩy mẫu qua ISAPI chưa kiểm chứng); sự kiện vân tay khớp vẫn nhận được.
+- Múi giờ của máy là tham số (`utc_offset_minutes`, Việt Nam là 420), vì máy chấm công dùng giờ địa phương của chính nó.
 
 ## Ghi chú
 
-- Test cần máy thật đánh dấu `#[ignore = "hardware"]`, chạy bằng `cargo test -- --ignored`.
-- Mỗi máy chấm công một thể hiện của adapter (3 trụ = 3 máy). **Không ghi mật khẩu ra log.**
+- Mỗi máy chấm công một kết nối (`UreqHttp`); `HikvisionTerminalAdmin` giữ bản đồ `TerminalId` sang kết nối, `HikvisionAnnouncer` giữ bản đồ `PumpId` sang kết nối (mỗi trụ một máy).
+- Test chạy máy thật cần cấu hình thật; mật khẩu không bao giờ ghi ra log.

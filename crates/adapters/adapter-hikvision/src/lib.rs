@@ -23,7 +23,17 @@ mod announcer;
 mod digest;
 mod event_mapper;
 mod g711;
+mod http;
+mod pacing;
 mod terminal_admin;
+
+pub use alert_stream::HikvisionIdentitySource;
+pub use announcer::{BeepAudio, HikvisionAnnouncer, PromptAudio};
+pub use http::{
+    Body, Http, HttpMethod, HttpRequest, HttpResponse, StreamOpener, TerminalEndpoint, UreqHttp,
+};
+pub use pacing::{PacedReader, RealTicker, Ticker};
+pub use terminal_admin::{HikvisionTerminalAdmin, ImageFetcher, UreqImageFetcher};
 
 #[cfg(test)]
 mod tests;

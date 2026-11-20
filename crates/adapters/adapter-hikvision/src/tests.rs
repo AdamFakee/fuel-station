@@ -3,82 +3,97 @@
 //! - Tên test là một câu mô tả hành vi, ví dụ `pairs_when_driver_then_vehicle_within_window`.
 //! - Bố cục Given / When / Then; mỗi test kiểm một hành vi.
 //! - Không `sleep`, không đồng hồ thật: thời gian là tham số.
-//! - Test chưa viết có `#[ignore = "TODO: ..."]` và thân `panic!`: bỏ `ignore` mà quên viết thì test ĐỎ (không đạt giả).
 //! - Trong module test được dùng `use super::*;`, `unwrap()` và `expect()`.
+//!
+//! Test chia theo phần, mỗi phần một file trong `tests/`. Không có máy chấm công thật trong lúc viết, nên phần chạm mạng
+//! ([`crate::UreqHttp`]) chỉ được biên dịch, và các test cần máy thật nằm cuối file này với `#[ignore = "hardware"]`.
 
-/// 5/0x4B -> Credential Face, mã số = employeeNo
-#[test]
-#[ignore = "TODO: viết test này"]
-fn maps_face_match_event_to_face_credential() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
+mod alert_stream;
+mod announcer;
+mod digest;
+mod event_mapper;
+mod g711;
+mod pacing;
+mod terminal_admin;
+
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use station_core::{DurationMs, PortError, PortResult};
+
+use crate::{Http, HttpRequest, HttpResponse};
+
+/// Máy chấm công giả: ghi lại mọi yêu cầu, trả phản hồi xếp sẵn (hết thì trả `200 OK`).
+#[derive(Default)]
+pub(crate) struct FakeHttp {
+    pub(crate) requests: Mutex<Vec<HttpRequest>>,
+    responses: Mutex<VecDeque<PortResult<HttpResponse>>>,
 }
 
-/// 5/0x01 -> Credential Card, mã số = cardNo
-#[test]
-#[ignore = "TODO: viết test này"]
-fn maps_card_event_to_card_credential() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
+impl FakeHttp {
+    /// Xếp thêm một phản hồi cho lần gọi kế tiếp.
+    pub(crate) fn queue(&self, response: PortResult<HttpResponse>) {
+        self.responses.lock().unwrap().push_back(response);
+    }
+
+    pub(crate) fn queue_status(&self, status: u16, body: &str) {
+        self.queue(Ok(HttpResponse {
+            status,
+            body: body.as_bytes().to_vec(),
+        }));
+    }
+
+    /// Các yêu cầu đã nhận, rút gọn thành (phương thức, đường dẫn).
+    pub(crate) fn calls(&self) -> Vec<(String, String)> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| (format!("{:?}", r.method), r.path.clone()))
+            .collect()
+    }
+
+    pub(crate) fn request(&self, index: usize) -> HttpRequest {
+        self.requests.lock().unwrap()[index].clone()
+    }
 }
 
-/// 5/0x26 -> Credential Fingerprint
-#[test]
-#[ignore = "TODO: viết test này"]
-fn maps_fingerprint_match_event() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
+impl Http for FakeHttp {
+    fn send(&self, request: &HttpRequest) -> PortResult<HttpResponse> {
+        self.requests.lock().unwrap().push(request.clone());
+        self.responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(HttpResponse {
+                    status: 200,
+                    body: br#"{"statusCode":1,"statusString":"OK"}"#.to_vec(),
+                })
+            })
+    }
 }
 
-/// 5/21, 5/22 và các event không phải xác thực bị bỏ qua
-#[test]
-#[ignore = "TODO: viết test này"]
-fn ignores_door_and_other_non_identity_events() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
+pub(crate) fn unavailable() -> PortError {
+    PortError::unavailable("mất kết nối")
 }
 
-/// cùng serial không phát hai lần
-#[test]
-#[ignore = "TODO: viết test này"]
-fn deduplicates_event_seen_via_stream_and_backfill() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
+pub(crate) const fn ms(value: u64) -> DurationMs {
+    DurationMs(value)
 }
 
-/// so với vector Digest đã biết
-#[test]
-#[ignore = "TODO: viết test này"]
-fn digest_header_matches_known_vector() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
-}
+// ---- cần thiết bị thật --------------------------------------------------------------------------------
 
-/// mẫu PCM -> µ-law đúng giá trị
-#[test]
-#[ignore = "TODO: viết test này"]
-fn g711_encodes_known_samples() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
-}
-
-/// khung 160 byte, nhịp 20 ms (dùng bộ đếm giờ giả)
-#[test]
-#[ignore = "TODO: viết test này"]
-fn announcer_sends_160_byte_frames_in_realtime_pacing() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
-}
-
-/// xóa dùng PUT, timeout 60 s
-#[test]
-#[ignore = "TODO: viết test này"]
-fn delete_card_uses_put_with_long_timeout() {
-    panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
-}
-
-/// Cần thiết bị thật. Chạy bằng `cargo test -- --ignored`.
+/// cần thiết bị thật
 #[test]
 #[ignore = "hardware"]
 fn hardware_alert_stream_receives_event_when_face_scanned() {
-    panic!("chưa viết test này");
+    panic!("cần máy chấm công thật: quét mặt rồi kiểm tra nhận được IdentityEvent");
 }
 
-/// Cần thiết bị thật. Chạy bằng `cargo test -- --ignored`.
+/// cần thiết bị thật
 #[test]
 #[ignore = "hardware"]
 fn hardware_two_way_audio_plays_beep() {
-    panic!("chưa viết test này");
+    panic!("cần máy chấm công thật: phát tiếng bíp và nghe bằng tai");
 }

@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 station-core.workspace = true
 station-ports.workspace = true
+md-5.workspace = true
+ureq.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 station-testkit.workspace = true

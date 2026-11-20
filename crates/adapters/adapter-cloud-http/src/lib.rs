@@ -18,6 +18,11 @@
 mod auth;
 mod cloud_sink;
 mod master_data_source;
+mod mock_data;
+
+pub use cloud_sink::MockCloudSink;
+pub use master_data_source::MockMasterData;
+pub use mock_data::{MockConfig, driver_party_id, initial_changes, update_wave, vehicle_party_id};
 
 #[cfg(test)]
 mod tests;

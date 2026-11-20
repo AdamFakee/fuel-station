@@ -13,6 +13,7 @@ workspace = true
 station-core.workspace = true
 station-ports.workspace = true
 montech-codec.workspace = true
+serialport.workspace = true
 
 [dev-dependencies]
 station-testkit.workspace = true
