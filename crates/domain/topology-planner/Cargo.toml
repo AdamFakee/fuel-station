@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 station-core.workspace = true
+thiserror.workspace = true

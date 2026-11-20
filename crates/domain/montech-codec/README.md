@@ -26,19 +26,34 @@
 - Thư viện ngoài: chỉ `thiserror`, `serde`. Thêm cái khác phải sửa `scripts/deps-rules.json` (cố ý, để phải cân nhắc).
 - Luật đầy đủ: `scripts/deps-rules.json`. `scripts/check.ps1` kiểm tra.
 
-## Test cần có
+## API
 
-Đã có chỗ trong `src/tests.rs`, đánh dấu `#[ignore]`. Viết xong thì bỏ `ignore`.
+- `encode_request(Header, Request) -> Vec<u8>`: `Request` là `SetRemoteControl`, `SetPumpPermission`, `SetVolumeMl`, `ReadStatus`,
+  `PrintReceipt`, `ReadExtendedStatus`.
+- `decode_reply(&[u8]) -> Result<Reply, FrameError>`: `Reply` là `Ack`, `Status` (0x04), `ExtendedStatus` (0x06).
+- `crc(&[u8]) -> u8`: XOR từ `Length` đến hết `Data`.
+- `Header { serial, epoch }`: có trong mọi lệnh và phản hồi.
 
-- [ ] `encodes_remote_on_frame_matching_vendor_example`: khung 0x01 ON của hãng: 7E 0B 01 D2 04 00 00 08 F9 DA 60 01 96 7F
-- [ ] `crc_is_xor_from_length_to_last_data_byte`: CRC = XOR từ Length đến byte cuối của Data
-- [ ] `multi_byte_fields_are_little_endian`: serial 1234 -> D2 04 00 00; epoch, lít đều little-endian
-- [ ] `decodes_ack_success_and_failure_status`: status 0x00 thành công; 0x01, 0x02, 0x03, 0x05 là thất bại theo từng lệnh
-- [ ] `decodes_extended_status_0x06_with_37_data_bytes`: phản hồi 0x06 có 37 byte data, đúng thứ tự trường
-- [ ] `rejects_frame_with_bad_crc`: CRC sai thì trả FrameError
-- [ ] `rejects_frame_with_wrong_length_or_missing_markers`: Length lệch, thiếu 0x7E hoặc 0x7F thì trả FrameError
-- [ ] `decodes_real_captured_frames`: giải mã các khung thật đã thu (fixture trong station-testkit)
+## Test (19 test, đều đạt)
+
+Mã hóa: `encodes_remote_on_frame_matching_vendor_example`, `encodes_every_vendor_example_request`,
+`pump_permission_is_inverted_compared_to_remote_control`, `crc_is_xor_from_length_to_last_data_byte`,
+`multi_byte_fields_are_little_endian`.
+
+Giải mã: `decodes_ack_success_and_failure_status`, `allow_request_frame_decodes_as_a_successful_ack`,
+`decodes_status_0x04_with_21_data_bytes`, `decodes_extended_status_0x06_with_37_data_bytes`,
+`real_extended_status_cost_matches_price_times_volume`, `decodes_real_captured_frames`.
+
+Khung hỏng: `rejects_frame_with_bad_crc`, `rejects_frame_with_wrong_length_or_missing_markers`,
+`rejects_truncated_and_empty_input_without_panicking`, `rejects_unknown_command`, `rejects_reply_with_wrong_data_length`,
+`rejects_unknown_pump_state`, `status_example_in_doc_has_a_crc_typo`; khứ hồi: `every_encoded_request_passes_frame_validation`.
 
 ## Ghi chú
 
-- Vector kiểm thử có sẵn trong `docs/02-montech-protocol.md` và `docs/isapi`... (khung ví dụ của hãng).
+- Khung mẫu (ví dụ của hãng và khung thật) nằm thẳng trong `src/tests.rs`, lấy từ `docs/02-montech-protocol.md`. Không dùng fixture của
+  `station-testkit` vì crate này không được phụ thuộc crate nào trong workspace.
+- `PumpPermission::{Allow, Deny}` che chuyện byte của 0x02 ngược với 0x01 (cho phép là `0x00`).
+- Ví dụ 0x04 trong tài liệu hãng ghi CRC `0xBF` nhưng XOR đúng là `0xBB`: codec từ chối khung đó (có test ghi lại).
+- ACK thành công của `0x02 Allow` giống hệt khung gửi đi, nên `decode_reply` khung gửi của chính mình ra `Ack` thành công. Chống echo
+  trên USB-RS485 là việc của `adapter-montech-serial`, không phải của codec.
+- ACK thất bại giữ mã status thô (`Failed { code }`), không kiểm mã có khớp lệnh hay không.

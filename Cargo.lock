@@ -634,6 +634,9 @@ dependencies = [
 [[package]]
 name = "montech-codec"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "multiversion_no_op"
@@ -1239,6 +1242,7 @@ name = "topology-planner"
 version = "0.1.0"
 dependencies = [
  "station-core",
+ "thiserror",
 ]
 
 [[package]]

@@ -6,13 +6,14 @@ Hàm thuần: kiểm tra cấu hình trạm từ server (trụ, cảm biến, m�
 
 ## Input
 
-- Cấu hình trạm mong muốn (từ DB): danh sách trụ, mỗi trụ có một cảm biến (serial, cổng COM, baud) và một máy chấm công (IP, cổng, tài khoản).
-- Trạng thái đang chạy: trụ nào đang có task, trụ đó đã KHÓA hay đang bơm/có phiên đang chờ.
+- `PumpConfig`: cấu hình mong muốn (từ DB): trụ (`id`, `name`, `enabled`), cảm biến (`SensorConfig`: serial, cổng COM, baud) và máy chấm công
+  (`TerminalConfig`: mã, IP, cổng, https, tài khoản, `Password`). Cảm biến và máy chấm công là `Option` để bắt được cấu hình thiếu.
+- `RunningPump`: trạng thái đang chạy: cấu hình đang dùng và `PumpActivity` (`Idle`, `SessionPending`, `Pumping`).
 
 ## Output
 
-- `validate`: `Ok` hoặc danh sách lỗi (từ chối cả bản, không áp nửa vời).
-- `plan`: `Vec<TopologyAction>`: `StartPump`, `StopPump`, `RestartSensorLink`, `ReconnectTerminal`, `PushFullCatalog(terminal)`.
+- `validate(&[PumpConfig]) -> Result<(), Vec<ConfigError>>`: báo **toàn bộ** lỗi một lượt; có lỗi thì từ chối cả bản, không áp nửa vời.
+- `plan(desired, running) -> Vec<TopologyAction>`: `StartPump`, `StopPump`, `RestartSensorLink`, `ReconnectTerminal`, `PushFullCatalog`.
 
 ## Không làm
 
@@ -26,27 +27,57 @@ Hàm thuần: kiểm tra cấu hình trạm từ server (trụ, cảm biến, m�
 - Thư viện ngoài: chỉ `thiserror`, `serde`. Thêm cái khác phải sửa `scripts/deps-rules.json` (cố ý, để phải cân nhắc).
 - Luật đầy đủ: `scripts/deps-rules.json`. `scripts/check.ps1` kiểm tra.
 
-## Test cần có
+## Luật kiểm tra (`validate`)
 
-Đã có chỗ trong `src/tests.rs`, đánh dấu `#[ignore]`. Viết xong thì bỏ `ignore`.
+| Lỗi | Khi nào |
+|---|---|
+| `DuplicatePumpId` | hai trụ cùng mã |
+| `MissingSensor`, `MissingTerminal` | trụ thiếu cảm biến hoặc máy chấm công |
+| `EmptyComPort` | cổng COM rỗng (hoặc chỉ có khoảng trắng) |
+| `DuplicateSensorSerial` | hai trụ cùng serial cảm biến |
+| `DuplicateComPort` | hai trụ cùng cổng COM (không phân biệt hoa thường: `com1` và `COM1` là một) |
+| `SharedTerminal` | hai trụ dùng chung một mã máy chấm công |
+| `DuplicateTerminalAddress` | hai máy cùng IP và cổng (cùng IP khác cổng thì hợp lệ) |
+| `InvalidHost` | địa chỉ không phải IP |
+| `InvalidPort` | cổng ngoài 1 đến 65535 |
 
-- [ ] `accepts_three_pumps_each_with_one_sensor_and_one_terminal`: cấu hình mẫu 3 trụ hợp lệ
-- [ ] `rejects_pump_without_sensor_or_terminal`: thiếu cảm biến hoặc máy chấm công
-- [ ] `rejects_duplicate_sensor_serial`: trùng serial cảm biến
-- [ ] `rejects_two_pumps_sharing_one_terminal`: hai trụ dùng chung một máy chấm công
-- [ ] `rejects_invalid_host_port_or_empty_com_port`: IP, cổng sai định dạng; com_port rỗng
-- [ ] `rejects_two_pumps_sharing_one_com_port`: mỗi trụ một cổng COM riêng: hai trụ cùng COM thì từ chối
-- [ ] `rejects_two_terminals_with_same_host_and_port`: hai máy chấm công cùng địa chỉ thì từ chối
-- [ ] `starts_enabled_pump_that_is_not_running`: trụ bật mà chưa chạy thì StartPump
-- [ ] `stops_disabled_pump_only_after_it_is_locked`: tắt trụ: chỉ dừng khi đã khóa
-- [ ] `waits_while_pump_is_pumping_instead_of_stopping`: đang bơm thì KHÔNG dừng, chờ
-- [ ] `restarts_sensor_link_when_com_or_baud_changes_and_locked`: đổi COM hoặc baud: mở lại, chỉ khi đã khóa
-- [ ] `reconnects_terminal_when_host_or_password_changes`: đổi IP hoặc mật khẩu: nối lại máy chấm công đó
-- [ ] `pushes_full_catalog_to_new_terminal`: máy chấm công mới: đẩy toàn bộ danh mục
-- [ ] `no_actions_when_running_state_matches`: khớp rồi thì không làm gì
-- [ ] `never_includes_terminal_password_in_debug_output`: Debug của cấu hình không in mật khẩu
+## Luật áp dụng (`plan`)
+
+| Cấu hình mong muốn | Đang chạy | Việc | Điều kiện an toàn |
+|---|---|---|---|
+| bật | chưa chạy | `StartPump`, kèm `PushFullCatalog` nếu máy chấm công chưa có trong hệ thống | không |
+| tắt, hoặc bị gỡ khỏi cấu hình | đang chạy | `StopPump` | trụ đã khóa (`Idle` hoặc `SessionPending`); đang bơm thì chờ |
+| bật | đổi COM, baud hoặc serial | `RestartSensorLink` | trụ đã khóa |
+| bật | đổi IP, cổng, tài khoản, mật khẩu... | `ReconnectTerminal` (kèm `PushFullCatalog` nếu mã máy mới) | không có phiên đang chờ ghép cặp |
+| khớp | khớp | không làm gì | |
+
+Chưa an toàn thì **không sinh lệnh**; lần so khớp sau (khi trụ đã rảnh) sẽ sinh. Không cần hàng đợi "việc chờ" riêng.
+
+## Test (23 test, đều đạt)
+
+Kiểm tra: `accepts_three_pumps_each_with_one_sensor_and_one_terminal`, `rejects_pump_without_sensor_or_terminal`,
+`rejects_duplicate_sensor_serial`, `rejects_two_pumps_sharing_one_terminal`, `rejects_invalid_host_port_or_empty_com_port`,
+`rejects_port_above_65535`, `rejects_two_pumps_sharing_one_com_port`, `rejects_two_terminals_with_same_host_and_port`,
+`accepts_same_host_with_different_ports`, `reports_every_error_not_just_the_first`, `rejects_duplicate_pump_id`.
+
+Áp dụng: `starts_enabled_pump_that_is_not_running`, `does_nothing_for_disabled_pump_that_is_not_running`,
+`stops_disabled_pump_only_after_it_is_locked`, `waits_while_pump_is_pumping_instead_of_stopping`,
+`stops_pump_removed_from_config_only_when_locked`, `restarts_sensor_link_when_com_or_baud_changes_and_locked`,
+`reconnects_terminal_when_host_or_password_changes`, `pushes_full_catalog_to_new_terminal`,
+`switching_a_pump_to_a_new_terminal_reconnects_and_pushes_full_catalog`, `no_actions_when_running_state_matches`,
+`does_not_start_a_pump_with_missing_sensor_or_terminal`.
+
+Bí mật: `never_includes_terminal_password_in_debug_output`.
 
 ## Ghi chú
 
-- Triển khai đầu tiên: 3 trụ. Cấu hình lấy từ server, **không sửa tại máy cục bộ**.
-- Quy tắc an toàn: thay đổi chỉ có hiệu lực khi trụ đã khóa. Chi tiết: `docs/07-local-data.md` mục 2.4.
+- Triển khai đầu tiên: 3 trụ. Cấu hình lấy từ server, **không sửa tại máy cục bộ**. Chi tiết: `docs/07-local-data.md` mục 2.4.
+- **`Password`** là kiểu riêng: `Debug` luôn in `Password(***)`; chỉ `expose()` mới lấy được giá trị thật (dùng ở chỗ đăng nhập máy chấm công).
+  Thông báo lỗi cũng không bao giờ chứa mật khẩu.
+- **Hai mức "an toàn" khác nhau** (`PumpActivity`): đóng cổng COM hay dừng trụ cần trụ **không đang bơm**; nối lại máy chấm công cần **không có
+  phiên đang chờ ghép cặp** (nối lại giữa chừng sẽ mất lượt quẹt đầu, còn trụ đang bơm thì không ảnh hưởng vì đã được cấp quyền).
+- **Port là `u32`** (không phải `u16`) để cấu hình sai đọc từ DB (0, 70000) vẫn đưa vào được và bị báo `InvalidPort`, thay vì lỗi chuyển kiểu ở adapter.
+- **Host chỉ nhận IPv4 `a.b.c.d`**, không nhận tên miền hay IPv6, khớp "máy chấm công có IP tĩnh" trong LAN. Tự đọc bằng `parse_ipv4` vì kiểm tra
+  ranh giới cấm `std::net` ở tầng thuần (dù chỉ để đọc chuỗi). Cần IPv6 thì nới luật đó rồi dùng `IpAddr`.
+- Trụ có `enabled = false` vẫn bị `validate` kiểm tra như trụ khác (cấu hình sai thì từ chối cả bản).
+- `PushFullCatalog` chỉ báo hiệu cho `edge-service` kích hoạt đồng bộ; việc chọn lệnh cụ thể là của `sync-planner` (máy mới thì `pushed` rỗng nên nhận toàn bộ).
