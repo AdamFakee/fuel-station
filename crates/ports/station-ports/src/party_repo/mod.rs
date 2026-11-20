@@ -6,6 +6,7 @@
 use station_core::{CredentialId, PartyId, PortResult, TerminalId, TimeMs};
 
 use crate::master_data_source::{Cursor, PullBatch, PumpRecord, SensorRecord, TerminalRecord};
+use crate::terminal_admin::TerminalCommand;
 
 /// Kết quả áp một lô thay đổi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +95,8 @@ pub trait PartyRepo: Send + Sync {
     /// Chỉ áp bản có `version` lớn hơn bản đang có; bản cũ hơn hoặc bằng thì bỏ qua (xem [`ApplyReport`]).
     ///
     /// # Errors
-    /// `PortError` khi không ghi được; `InvalidData` nếu lô vi phạm ràng buộc (ví dụ hai trụ cùng cổng COM).
+    /// `Conflict` nếu lô vi phạm ràng buộc (ví dụ hai trụ cùng cổng COM, hoặc credential nhắc tới người chưa có); `InvalidData` nếu bản ghi sai
+    /// (ví dụ `version` bằng 0); `PortError` khi không ghi được. Thứ tự trong lô: người phải đứng trước credential của họ.
     fn apply(&self, batch: &PullBatch, now: TimeMs) -> PortResult<ApplyReport>;
 
     /// Cấu hình trạm hiện tại, mỗi trụ một phần tử.
@@ -108,6 +110,14 @@ pub trait PartyRepo: Send + Sync {
     /// # Errors
     /// `PortError` khi không đọc được.
     fn pending_sync(&self, now: TimeMs, limit: usize) -> PortResult<Vec<SyncRow>>;
+
+    /// Dựng lệnh gửi xuống máy chấm công cho một dòng đồng bộ (tên, mã nhân viên, số thẻ, ảnh mặt... đọc từ danh mục cục bộ).
+    ///
+    /// `Ok(None)` nghĩa là chưa dựng được lệnh (ví dụ khuôn mặt chưa có ảnh): dòng đó nên để lại, không phải lỗi.
+    ///
+    /// # Errors
+    /// `NotFound` nếu bản ghi mà dòng nhắc tới không còn trong danh mục; `PortError` khi không đọc được.
+    fn command_for(&self, row: &SyncRow) -> PortResult<Option<TerminalCommand>>;
 
     /// Ghi nhận đã đẩy xong bản ghi tới `version` trên máy.
     ///

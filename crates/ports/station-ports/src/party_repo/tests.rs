@@ -99,6 +99,10 @@ impl PartyRepo for InMemoryRepo {
             .collect())
     }
 
+    fn command_for(&self, _row: &SyncRow) -> PortResult<Option<TerminalCommand>> {
+        Ok(None)
+    }
+
     fn mark_synced(&self, key: &SyncKey, _version: u64, _at: TimeMs) -> PortResult<()> {
         let mut inner = self.inner.lock().unwrap();
         let state = inner
