@@ -33,6 +33,13 @@ fn tools() -> Vec<Value> {
         tool("serial_ports", "Liệt kê cổng COM trên máy.", json!({}), &[]),
         tool("edge_conf_get", "Đọc edge.conf theo các khóa chuẩn.", json!({ "path": s("Đường dẫn edge.conf") }), &["path"]),
         tool("edge_conf_set", "Ghi edge.conf từ các cặp khóa-giá trị (khóa rỗng bị bỏ).", json!({ "path": s("Đường dẫn edge.conf"), "values": { "type": "object", "description": "khóa -> giá trị" } }), &["path", "values"]),
+        tool("service_status", "Trạng thái edge-service THẬT: đang chạy không, PID, ai bật, chế độ server (http hay mock).", json!({ "conf": { "type": "string", "description": "đường dẫn edge.conf" } }), &["conf"]),
+        tool("service_start", "Bật edge-service thật với edge.conf này (tự build nếu chưa có tệp chạy). Nhật ký ghi vào <data_dir>/service.log.", json!({ "conf": { "type": "string" } }), &["conf"]),
+        tool("service_stop", "Dừng êm edge-service (khóa van các trụ trước khi thoát); quá hạn mới ép tắt.", json!({ "conf": { "type": "string" } }), &["conf"]),
+        tool("service_log", "Các dòng cuối nhật ký của edge-service.", json!({ "conf": { "type": "string" }, "lines": { "type": "integer" } }), &["conf"]),
+        tool("cloud_check", "Kiểm tra kết nối từ edge.conf tới server thật: tới được không, khóa API hợp lệ không, còn bao nhiêu thay đổi danh mục chưa kéo.", json!({ "conf": { "type": "string" }, "db": { "type": "string" } }), &["conf"]),
+        tool("outbox_overview", "Đồng bộ với server: cursor, outbox theo trạng thái, các dòng gần nhất kèm lỗi.", json!({ "db": db }), &["db"]),
+        tool("outbox_retry", "Gửi lại outbox ngay (dòng dead về pending, dòng chờ đến hạn ngay). Bỏ `id` là tất cả.", json!({ "db": db, "id": { "type": "integer" } }), &["db"]),
         tool("dashboard", "Dashboard từ DB: từng trụ (phiên mới nhất, hôm nay), phiên đang chạy, đồng bộ máy, outbox, quẹt bị từ chối.", json!({ "db": db }), &["db"]),
         tool("sessions", "Danh sách phiên đổ (mới nhất trước), lọc theo trụ và trạng thái.", json!({ "db": db, "pump_id": n("Mã trụ"), "state": s("Trạng thái"), "limit": n("Tối đa (mặc định 50)") }), &["db"]),
         tool("session_detail", "Chi tiết một phiên đổ: người, thẻ, lịch sử trạng thái, giao dịch, nhật ký xác thực.", json!({ "db": db, "session_id": n("Mã phiên") }), &["db", "session_id"]),
@@ -162,6 +169,16 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             ops::write_edge_conf(str_arg(args, "path")?, &pairs)?;
             Ok(json!("đã ghi"))
         }
+        "service_status" => Ok(dev_console::service::status(str_arg(args, "conf")?)),
+        "service_start" => dev_console::service::start(str_arg(args, "conf")?),
+        "service_stop" => dev_console::service::stop(str_arg(args, "conf")?),
+        "service_log" => to_value(dev_console::service::log_tail(
+            str_arg(args, "conf")?,
+            usize::try_from(int_arg(args, "lines").unwrap_or(100)).unwrap_or(100),
+        )?),
+        "cloud_check" => dev_console::service::cloud_check(str_arg(args, "conf")?, args.get("db").and_then(Value::as_str)),
+        "outbox_overview" => ops::outbox_overview(str_arg(args, "db")?),
+        "outbox_retry" => to_value(ops::outbox_retry(str_arg(args, "db")?, int_arg(args, "id"))?),
         "dashboard" => ops::dashboard(str_arg(args, "db")?),
         "sessions" => to_value(ops::session_list(
             str_arg(args, "db")?,

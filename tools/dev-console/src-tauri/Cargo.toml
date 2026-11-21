@@ -19,6 +19,7 @@ base64 = "0.22"
 rfd = "0.15"
 serialport = { version = "4", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = "2"
 
 # Crate của dự án (đường dẫn). Công cụ dev gọi lại đúng code của hệ thống chạy thật, không viết lại.
 station-core = { path = "../../../crates/domain/station-core" }

@@ -489,3 +489,4 @@ fn classifies_4xx_as_rejected_not_retryable() {
 }
 
 mod catalog;
+mod http_mapping;

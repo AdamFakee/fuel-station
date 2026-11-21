@@ -2,7 +2,7 @@
 
 Nói chuyện với cloud: kéo thay đổi danh mục và đẩy outbox. Cài `MasterDataSource` và `CloudSink`.
 
-**Hiện trạng: server chưa có, nên đang là bản dữ liệu giả (mock).** Phần gọi HTTP thật chưa làm; khi có server chỉ thay phần này, các crate khác không phải đổi.
+**Hiện trạng:** có hai bản. **Bản HTTP thật** (`HttpMasterData`, `HttpCloudSink`) nói chuyện với backend Go qua Edge API (`/edge/v1`, khóa API ở header `X-Api-Key`): kéo `catalog/changes`, tải ảnh mặt, đẩy phiên đổ (`sale.completed`, `session.closed`) và báo còn sống (`heartbeat`). **Bản giả** (`MockMasterData`, `MockCloudSink`, `FileMasterData`) vẫn giữ cho test và dev không cần server. Bật bản thật bằng `cloud = http` trong `edge.conf`.
 
 **Tầng:** Adapter  ·  **Thư mục:** `crates/adapters/adapter-cloud-http`
 
@@ -37,7 +37,10 @@ Nói chuyện với cloud: kéo thay đổi danh mục và đẩy outbox. Cài `
 | `catalog` | Kiểu của **tệp catalog JSON** (`Catalog`, `PumpEntry`, `PersonEntry`, `CredentialEntry`...): `validate()` kiểm tra mã duy nhất, `version` từ 1, xe chỉ có thẻ, mã nhân viên chữ và số tối đa 32; `to_changes()` đổi thành `Change` đúng thứ tự (trụ, cảm biến, máy, người, thẻ, mặt). |
 | `file_source` | `FileMasterData` cài `MasterDataSource` bằng tệp catalog (thay server khi dev): cursor là `revision` của tệp; cùng cursor thì lô rỗng, khác thì trả toàn bộ; tệp chưa có là `Unavailable`, tệp hỏng là `InvalidData`. Công cụ `tools/dev-console` sửa tệp này. |
 | `cloud_sink` | `MockCloudSink` cài `CloudSink`: nhớ envelope, loại trùng theo `id`, giả lập lỗi bằng `fail_next`. |
-| `auth` | (chưa làm) xác thực với cloud thật. |
+| `http_common` | Cấu hình nối server, phân loại lỗi (5xx và mất mạng thử lại được, 4xx từ chối hẳn), mã số ổn định từ uuid (`stable_id`), đổi thời gian RFC 3339. |
+| `http_source` | `HttpMasterData`: kéo `GET /edge/v1/catalog/changes` rồi đổi sang `Change`. Số trụ là `edge_pump_id` của server; id người và thẻ suy ra từ uuid; ảnh mặt tải về thành `FaceSource::Bytes`. Thay đổi không có dữ liệu là của trạm khác nên bỏ qua; lô được sắp trụ, cảm biến, máy, người, thẻ, mặt. |
+| `http_sink` | `HttpCloudSink`: đổi envelope thành `POST /edge/v1/dispense-sessions` (chỉ LÍT, không gửi trường tiền) và `heartbeat`. Xe và tài xế gửi theo MÃ, server tự tra ra. |
+| `auth` | (chưa làm) xác thực kiểu khác khóa API. |
 
 ## Dữ liệu giả mặc định (`MockConfig::default()`)
 

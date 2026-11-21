@@ -21,6 +21,7 @@ Mỗi lần Lưu tăng `revision` (cursor của nguồn danh mục) và tăng `v
 ## Làm được gì
 | Tab | Chức năng |
 |---|---|
+| **Dịch vụ** | Điều khiển `edge-service` THẬT: **Bật dịch vụ** (tự build nếu chưa có tệp chạy), **Dừng êm** (khóa van các trụ trước khi thoát), **Khởi động lại**, trạng thái (PID, ai bật, chế độ server thật hay giả), **nhật ký trực tiếp**, **Kiểm tra kết nối** tới backend (tới được không, khóa API hợp lệ không, còn bao nhiêu thay đổi danh mục chưa kéo), outbox (chờ gửi, đã gửi, hỏng) với nút **Gửi lại**. Cần `cloud = http` trong `edge.conf` (mẫu: `dev/edge-local.conf`). |
 | **Dashboard** | Đọc DB của `edge-service` (chỉ đọc, tự làm mới 3 giây): giao dịch và lượng hôm nay, phiên đang chạy, từng trụ (trạng thái phiên mới nhất, lượt và lít hôm nay, cổng COM, máy chấm công), đồng bộ xuống máy, outbox, quẹt bị từ chối. |
 | **Phiên đổ** | Danh sách phiên (lọc theo trụ, trạng thái) và **chi tiết**: tài xế, xe, thẻ đã dùng, mốc thời gian, giao dịch (lượng, số lần bơm, khung hex gốc, tổng tích lũy), dòng thời gian đổi trạng thái kèm số giây giữa các bước, nhật ký xác thực của phiên. |
 | **Trạm** | Trụ (tên, ghi chú, bật/tắt), bộ số Montech (serial, cổng COM có gợi ý từ máy, baud), máy chấm công (mã, IP, cổng, https, tài khoản, mật khẩu). Nút **Thử kết nối** (đọc `deviceInfo`: kiểu máy, firmware, serial; báo sai mật khẩu), **Phát tiếng bíp**, **Đọc trạng thái bộ số** (chỉ đọc, qua RS-485). **Tạo mẫu 3 trụ**. |

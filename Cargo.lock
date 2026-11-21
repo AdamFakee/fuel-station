@@ -19,6 +19,7 @@ dependencies = [
  "station-ports",
  "station-testkit",
  "thiserror",
+ "ureq",
 ]
 
 [[package]]

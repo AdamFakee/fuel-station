@@ -22,12 +22,18 @@ struct SessionInfo {
     pump_name: String,
     driver_id: i64,
     vehicle_id: i64,
+    /// Mã (employeeNo) của tài xế và xe: cloud nhận biết theo mã vì Edge không biết id của cloud.
+    driver_code: Option<String>,
+    vehicle_code: Option<String>,
 }
 
 fn load_session(transaction: &Transaction<'_>, id: i64) -> rusqlite::Result<Option<SessionInfo>> {
     transaction
         .query_row(
-            "SELECT pump_id, pump_name, driver_id, vehicle_id FROM fuel_session WHERE id = ?1",
+            "SELECT pump_id, pump_name, driver_id, vehicle_id,
+                    (SELECT code FROM party WHERE party.id = fuel_session.driver_id),
+                    (SELECT code FROM party WHERE party.id = fuel_session.vehicle_id)
+             FROM fuel_session WHERE id = ?1",
             params![id],
             |row| {
                 Ok(SessionInfo {
@@ -35,6 +41,8 @@ fn load_session(transaction: &Transaction<'_>, id: i64) -> rusqlite::Result<Opti
                     pump_name: row.get(1)?,
                     driver_id: row.get(2)?,
                     vehicle_id: row.get(3)?,
+                    driver_code: row.get(4)?,
+                    vehicle_code: row.get(5)?,
                 })
             },
         )
@@ -158,6 +166,8 @@ impl SalesStore for SqliteStore {
                     "pump_name": info.pump_name,
                     "driver_id": info.driver_id,
                     "vehicle_id": info.vehicle_id,
+                    "driver_code": info.driver_code,
+                    "vehicle_code": info.vehicle_code,
                 });
                 insert_outbox(
                     &transaction,
@@ -236,6 +246,8 @@ impl SalesStore for SqliteStore {
                 "pump_name": info.pump_name,
                 "driver_id": info.driver_id,
                 "vehicle_id": info.vehicle_id,
+                "driver_code": info.driver_code,
+                "vehicle_code": info.vehicle_code,
                 "driver_name": sale.driver_name,
                 "vehicle_name": sale.vehicle_name,
                 "plate": sale.plate,

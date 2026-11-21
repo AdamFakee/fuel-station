@@ -93,7 +93,8 @@
   <span id="rev" class="tag">chưa tải</span>
 </header>
 <nav>
-  <button class="on" data-tab="dashboard">Dashboard</button>
+  <button class="on" data-tab="service">Dịch vụ</button>
+  <button data-tab="dashboard">Dashboard</button>
   <button data-tab="sessions">Phiên đổ</button>
   <button data-tab="stations">Trạm</button>
   <button data-tab="people">Người &amp; xe</button>
@@ -104,8 +105,36 @@
   <div id="msg"></div>
 
   <!-- TRẠM -->
+  <!-- DỊCH VỤ (edge-service thật) -->
+  <div class="tab on" id="tab-service">
+    <div class="row">
+      <label class="f grow">edge.conf của dịch vụ (chọn ở tab Cấu hình edge; tự tìm từ thư mục dev)
+        <input id="svcConf" placeholder="D:\fuel-station\dev\edge-local.conf"></label>
+      <button class="b" onclick="svcFind()">Tự tìm</button>
+      <button class="b p" onclick="svcRefresh()">Làm mới</button>
+      <label><input type="checkbox" id="svcAuto" checked> tự làm mới 2 giây</label>
+    </div>
+    <div id="svcStatus"><p class="mut">Đang đọc trạng thái...</p></div>
+    <div class="row" id="svcButtons">
+      <button class="b p" onclick="svcStart()" id="svcBtnStart">Bật dịch vụ</button>
+      <button class="b d" onclick="svcStop()" id="svcBtnStop">Dừng êm</button>
+      <button class="b" onclick="svcRestart()" id="svcBtnRestart">Khởi động lại</button>
+      <span class="mut" id="svcBusy"></span>
+    </div>
+    <h2>Kết nối server</h2>
+    <div class="row">
+      <button class="b" onclick="svcCheckCloud()">Kiểm tra kết nối</button>
+      <button class="b" onclick="svcRetry(null)">Gửi lại outbox ngay</button>
+    </div>
+    <div id="svcCloud"><p class="mut">Bấm "Kiểm tra kết nối" để thử tới server, xác thực khóa API và xem server có danh mục mới chưa kéo.</p></div>
+    <h2>Đồng bộ và outbox</h2>
+    <div id="svcOutbox"><p class="mut">Chưa có DB của dịch vụ.</p></div>
+    <h2>Nhật ký dịch vụ</h2>
+    <pre id="svcLog" style="max-height:340px">Chưa có nhật ký: bật dịch vụ từ đây để thấy.</pre>
+  </div>
+
   <!-- DASHBOARD -->
-  <div class="tab on" id="tab-dashboard">
+  <div class="tab" id="tab-dashboard">
     <div class="row">
       <label class="f grow">DB của edge-service (tự tìm từ dev/edge.conf, chỉ đọc)<input id="dbPath2" placeholder="D:\fuel-station\dev\data\station.db"></label>
       <button class="b" onclick="autoFind(true)">Tự tìm lại</button>
@@ -457,7 +486,7 @@ async function autoFind(force) {
   try {
     const d = await invoke('discover');
     const put = (id, v) => { if (v && (force || !$(id).value)) $(id).value = v; };
-    put('catalogPath', d.catalog); put('edgePath', d.edge_conf); put('dbPath', d.db); put('dbPath2', d.db);
+    put('catalogPath', d.catalog); put('edgePath', d.edge_conf); put('svcConf', d.edge_conf); put('dbPath', d.db); put('dbPath2', d.db);
     if (force) say(d.db ? `DB: ${d.db}` : 'Chưa thấy DB: hãy chạy edge-service một lần (cargo run -p edge-service -- dev\edge.conf).', d.db ? 'ok' : 'warn');
   } catch (e) { say(String(e), 'bad'); }
 }
@@ -475,6 +504,114 @@ async function loadDb() {
     say('');
   } catch (e) { say(String(e), 'bad'); }
 }
+
+
+// ---------- Dịch vụ (edge-service thật) ----------
+const svcConf = () => $('svcConf').value.trim() || $('edgePath').value.trim();
+let svcBusy = false;
+async function svcFind() {
+  try {
+    const d = await invoke('discover');
+    if (d.edge_conf) $('svcConf').value = d.edge_conf;
+    if (d.db) { $('dbPath').value = d.db; $('dbPath2').value = d.db; }
+    await svcRefresh();
+  } catch (e) { say(String(e), 'bad'); }
+}
+function svcBusyOn(text) { svcBusy = true; $('svcBusy').textContent = text; ['Start', 'Stop', 'Restart'].forEach((n) => $('svcBtn' + n).disabled = true); }
+function svcBusyOff() { svcBusy = false; $('svcBusy').textContent = ''; ['Start', 'Stop', 'Restart'].forEach((n) => $('svcBtn' + n).disabled = false); }
+function fmtUptime(sec) { if (sec == null) return ''; const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} giờ ${m % 60} phút` : `${m} phút ${sec % 60} giây`; }
+
+async function svcRefresh() {
+  const conf = svcConf(); if (!conf) return;
+  lsSet('svcConf', conf);
+  try {
+    const st = await invoke('service_status', { conf });
+    const real = st.cloud === 'http';
+    $('svcStatus').innerHTML = `<div class="row">
+      ${box('Trạng thái', st.running ? '<span class="ok">Đang chạy</span>' : '<span class="bad">Đã dừng</span>')}
+      ${box('PID', st.pid ?? '-')}
+      ${box('Bật bởi', st.started_by ?? '-')}
+      ${box('Chạy được', fmtUptime(st.uptime_s) || '-')}
+      ${box('Chế độ server', real ? '<span class="ok">server thật</span>' : '<span class="warn">dữ liệu giả (mock)</span>')}
+    </div>
+    <p class="mut" style="font-size:12px">Server: <code>${esc(st.server_url || '-')}</code> · trạm <code>${esc(st.station_id || '-')}</code> ·
+      danh mục từ ${st.catalog_file ? 'tệp <code>' + esc(st.catalog_file) + '</code>' : (real ? 'server' : 'dữ liệu giả')} ·
+      tệp chạy <code>${esc(st.exe || 'chưa build (bấm Bật sẽ tự build)')}</code></p>
+    ${real ? '' : '<p class="warn">edge.conf đang để <code>cloud = mock</code>: dịch vụ KHÔNG nói chuyện với backend. Vào tab Cấu hình edge đặt <code>cloud = http</code> (hoặc chọn dev\\edge-local.conf).</p>'}`;
+    $('svcBtnStart').style.display = st.running ? 'none' : '';
+    $('svcBtnStop').style.display = st.running ? '' : 'none';
+    $('svcBtnRestart').style.display = st.running ? '' : 'none';
+    await svcLog();
+    await svcOutbox();
+  } catch (e) { $('svcStatus').innerHTML = `<p class="bad">${esc(String(e))}</p>`; }
+}
+const box = (label, value) => `<div class="box" style="min-width:150px;margin:0"><div class="mut" style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:600">${label}</div><div style="font-size:18px;font-weight:700">${value}</div></div>`;
+
+async function svcStart() {
+  const conf = svcConf(); if (!conf) return say('Chưa có edge.conf.', 'warn');
+  svcBusyOn('đang bật (lần đầu có thể phải build, vài phút)...');
+  try { const r = await invoke('service_start', { conf }); say(`Đã bật edge-service (PID ${r.pid}).`, 'ok'); }
+  catch (e) { say(String(e), 'bad'); }
+  svcBusyOff(); await svcRefresh();
+}
+async function svcStop() {
+  const conf = svcConf(); if (!conf) return;
+  svcBusyOn('đang dừng êm (khóa van các trụ, có thể mất vài chục giây)...');
+  try { const r = await invoke('service_stop', { conf }); say(`Đã dừng edge-service: ${r.how}.`, 'ok'); }
+  catch (e) { say(String(e), 'bad'); }
+  svcBusyOff(); await svcRefresh();
+}
+async function svcRestart() { await svcStop(); await svcStart(); }
+
+async function svcLog() {
+  try {
+    const lines = await invoke('service_log', { conf: svcConf(), lines: 200 });
+    const pre = $('svcLog'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    pre.textContent = lines.join('\n') || '(nhật ký trống)';
+    if (atEnd) pre.scrollTop = pre.scrollHeight;
+  } catch (e) { $('svcLog').textContent = String(e); }
+}
+
+async function svcCheckCloud() {
+  const conf = svcConf(); if (!conf) return say('Chưa có edge.conf.', 'warn');
+  $('svcCloud').innerHTML = '<p class="mut">Đang thử kết nối...</p>';
+  try {
+    const c = await invoke('cloud_check', { conf, db: dbFile() || null });
+    const pending = c.pending_changes == null ? '-' : c.pending_changes;
+    $('svcCloud').innerHTML = `<div class="row">
+      ${box('Tới được server', c.reachable ? `<span class="ok">có (${c.health_ms} ms)</span>` : '<span class="bad">không</span>')}
+      ${box('Khóa API', c.authenticated ? '<span class="ok">hợp lệ</span>' : '<span class="bad">không hợp lệ</span>')}
+      ${box('Cursor đã kéo', esc(c.local_cursor))}
+      ${box('Cursor trên server', c.server_cursor ?? '-')}
+      ${box('Thay đổi chưa kéo', pending)}
+    </div>
+    <p class="mut" style="font-size:12px">Server <code>${esc(c.server)}</code>${c.health_error ? ' · lỗi: ' + esc(c.health_error) : ''}${c.auth_error ? ' · ' + esc(c.auth_error) : ''}</p>`;
+  } catch (e) { $('svcCloud').innerHTML = `<p class="bad">${esc(String(e))}</p>`; }
+}
+
+async function svcOutbox() {
+  const path = dbFile(); if (!path) return;
+  try {
+    const o = await invoke('outbox_overview', { path });
+    const count = (st) => (o.by_status.find((r) => r.status === st) || {})['số'] || 0;
+    const rows = o.recent.map((r) => ({
+      id: r.id, 'chủ đề': r.topic, khóa: r.idempotency_key, 'trạng thái': r.status, 'số lần': r.attempts,
+      'lỗi': r.last_error || '', 'tạo lúc': fmtTime(r.created_at), 'gửi lúc': fmtTime(r.sent_at),
+      '': r.status === 'sent' ? '' : `<button class="b" onclick="svcRetry(${r.id})">Gửi lại</button>`,
+    }));
+    const cols = rows.length ? Object.keys(rows[0]) : [];
+    $('svcOutbox').innerHTML = `<div class="row">${box('Chờ gửi', count('pending'))}${box('Đã gửi', count('sent'))}${box('Hỏng hẳn (dead)', count('dead'))}
+      ${box('Cursor danh mục', o.cursor ? esc(o.cursor.cursor) : '-')}
+      ${box('Đẩy máy chấm công', (o.terminal_sync || []).map((r) => `${esc(r.state)}: ${r['số']}`).join(' · ') || '-')}</div>
+      ${rows.length ? `<div style="overflow:auto"><table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${cols.map((c) => `<td>${c === '' ? r[c] : esc(r[c])}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p class="mut">Outbox trống: chưa có giao dịch nào cần gửi.</p>'}`;
+  } catch (e) { $('svcOutbox').innerHTML = `<p class="mut">${esc(String(e))}</p>`; }
+}
+async function svcRetry(id) {
+  const path = dbFile(); if (!path) return say('Chưa có DB của dịch vụ.', 'warn');
+  try { const n = await invoke('outbox_retry', { path, id }); say(`Đã đặt ${n} dòng outbox về chờ gửi ngay; dịch vụ sẽ gửi ở nhịp kế tiếp.`, 'ok'); await svcOutbox(); }
+  catch (e) { say(String(e), 'bad'); }
+}
+setInterval(() => { if (!svcBusy && $('svcAuto').checked && $('tab-service').classList.contains('on')) svcRefresh(); }, 2000);
 
 // ---------- Dashboard ----------
 const dbFile = () => ($('dbPath2').value || $('dbPath').value).trim();
@@ -568,9 +705,9 @@ async function saveEdge() {
 function useCurrentCatalog() { const el = document.querySelector('#edgeForm input[data-key=catalog_file]'); if (el) el.value = $('catalogPath').value.trim(); }
 
 // ---------- khởi động ----------
-$('edgePath').value = lsGet('edgePath'); $('dbPath2').value = lsGet('dbPath');
+$('edgePath').value = lsGet('edgePath'); $('dbPath2').value = lsGet('dbPath'); $('svcConf').value = lsGet('svcConf');
 $('catalogPath').value = lsGet('catalogPath'); $('dbPath').value = lsGet('dbPath');
-autoFind(false).then(() => { if ($('catalogPath').value) loadCatalog(); if ($('edgePath').value) loadEdge(); loadDashboard(true); });
+autoFind(false).then(() => { if ($('catalogPath').value) loadCatalog(); if ($('edgePath').value) loadEdge(); loadDashboard(true); svcRefresh(); });
 refreshPorts().catch(() => {});
 renderAll();
 </script>

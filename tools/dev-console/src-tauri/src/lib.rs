@@ -2,3 +2,4 @@
 
 pub mod logic;
 pub mod ops;
+pub mod service;

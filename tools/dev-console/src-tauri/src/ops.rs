@@ -188,12 +188,13 @@ pub fn read_pump_status(sensor: &SensorEntry) -> Result<PumpReading, String> {
 // ---------- cấu hình edge-service (edge.conf) ----------
 
 /// Các khóa của `edge.conf`, theo thứ tự ghi ra, kèm chú thích.
-const EDGE_KEYS: [(&str, &str); 8] = [
+const EDGE_KEYS: [(&str, &str); 9] = [
     ("server_url", "địa chỉ server (bắt buộc)"),
     ("station_id", "mã trạm (bắt buộc)"),
     ("token", "token server (bắt buộc)"),
     ("data_dir", "thư mục dữ liệu (bắt buộc)"),
     ("catalog_file", "tệp catalog thay server khi dev"),
+    ("cloud", "http = nói chuyện với server thật, mock = dữ liệu giả"),
     ("max_limit_ml", "lượng cài đặt mỗi lần mở khóa (ml)"),
     ("step_interval_ms", "nhịp điều phối (ms)"),
     ("utc_offset_min", "múi giờ của máy chấm công (phút)"),
@@ -279,6 +280,39 @@ pub fn db_overview(path: &str) -> Result<Value, String> {
         "terminal_sync_errors": query_rows(&conn, "SELECT terminal_id, kind, ref_id, attempts, last_error FROM terminal_sync WHERE state IN ('failed','dead') ORDER BY updated_at DESC LIMIT 20", &[])?,
         "auth_log": query_rows(&conn, "SELECT * FROM auth_log ORDER BY id DESC LIMIT 50", &[])?,
     }))
+}
+
+/// Cursor danh mục đã kéo từ server (chuỗi mờ), `None` nếu chưa kéo lần nào.
+pub fn sync_cursor(path: &str) -> Result<Option<String>, String> {
+    let conn = open_db(path)?;
+    Ok(query_rows(&conn, "SELECT cursor FROM sync_cursor WHERE source = 'cloud'", &[])?
+        .first()
+        .and_then(|row| row["cursor"].as_str().map(str::to_string)))
+}
+
+/// Đồng bộ với server: cursor, số dòng outbox theo trạng thái và các dòng gần nhất (kèm lỗi), đồng bộ xuống máy chấm công.
+pub fn outbox_overview(path: &str) -> Result<Value, String> {
+    let conn = open_db(path)?;
+    Ok(json!({
+        "cursor": query_rows(&conn, "SELECT cursor, updated_at FROM sync_cursor WHERE source = 'cloud'", &[])?.first().cloned().unwrap_or(Value::Null),
+        "by_status": query_rows(&conn, "SELECT status, COUNT(*) AS số FROM outbox GROUP BY status", &[])?,
+        "recent": query_rows(&conn, "SELECT id, idempotency_key, topic, status, attempts, last_error, created_at, sent_at, next_attempt_at FROM outbox ORDER BY id DESC LIMIT 30", &[])?,
+        "terminal_sync": query_rows(&conn, "SELECT state, COUNT(*) AS số FROM terminal_sync GROUP BY state ORDER BY state", &[])?,
+        "terminal_sync_errors": query_rows(&conn, "SELECT terminal_id, kind, ref_id, attempts, last_error FROM terminal_sync WHERE state IN ('failed','dead') ORDER BY updated_at DESC LIMIT 10", &[])?,
+    }))
+}
+
+/// Gửi lại outbox ngay: dòng `dead` về `pending` (luật của DB cho phép, do người vận hành bấm), dòng chờ thì đến hạn ngay.
+/// `id` rỗng là tất cả. Trả số dòng đã đổi. Dòng `sent` không đụng tới (trạng thái cuối).
+pub fn outbox_retry(path: &str, id: Option<i64>) -> Result<usize, String> {
+    let conn = rusqlite::Connection::open(path).map_err(|e| format!("không mở được {path}: {e}"))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let now = i64::try_from(now_ms()).unwrap_or(0);
+    conn.execute(
+        "UPDATE outbox SET status = 'pending', next_attempt_at = ?1 WHERE status IN ('pending','dead') AND (?2 IS NULL OR id = ?2)",
+        rusqlite::params![now, id],
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Dashboard: từng trụ (phiên mới nhất, thống kê hôm nay), tổng hôm nay, đồng bộ, outbox, phiên đang chạy.
@@ -381,11 +415,12 @@ pub fn discover() -> Discovered {
     for start in starts {
         for dir in start.ancestors() {
             let dev = dir.join("dev");
-            if !dev.join("catalog.json").exists() && !dev.join("edge.conf").exists() {
+            if !dev.join("catalog.json").exists() && !dev.join("edge.conf").exists() && !dev.join("edge-local.conf").exists() {
                 continue;
             }
             let file = |name: &str| dev.join(name).exists().then(|| dev.join(name).to_string_lossy().into_owned());
-            let edge_conf = file("edge.conf");
+            // edge-local.conf nối với backend chạy trên máy này; ưu tiên hơn edge.conf (catalog tệp).
+            let edge_conf = file("edge-local.conf").or_else(|| file("edge.conf"));
             // DB nằm ở `data_dir` của edge.conf; không có thì mặc định `dev/data`.
             let data_dir = edge_conf
                 .as_deref()

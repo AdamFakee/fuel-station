@@ -14,6 +14,7 @@
 //! step_interval_ms = 500      # nhịp điều phối
 //! utc_offset_min   = 420      # múi giờ của máy chấm công
 //! catalog_file     = C:\fuel-station\dev-catalog.json   # nguồn danh mục thay server (do dev-console sửa); không có thì dùng dữ liệu giả
+//! cloud            = http   # http: nói chuyện với server thật (server_url, token là khóa API của trạm); mock (mặc định): dữ liệu giả
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -84,6 +85,8 @@ pub struct EdgeConfig {
     pub utc_offset_minutes: i32,
     /// Tệp danh mục thay cho server (xem `adapter-cloud-http::Catalog`). Không đặt thì dùng dữ liệu giả.
     pub catalog_file: Option<PathBuf>,
+    /// Nói chuyện với server thật (`cloud = http`) thay vì dữ liệu giả.
+    pub cloud_http: bool,
 }
 
 impl EdgeConfig {
@@ -112,6 +115,7 @@ impl EdgeConfig {
         let mut step_interval_ms = 500;
         let mut utc_offset_minutes = 420;
         let mut catalog_file = None;
+        let mut cloud_http = false;
 
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
@@ -133,6 +137,18 @@ impl EdgeConfig {
                 "token" => token = Some(Secret::new(value)),
                 "data_dir" => data_dir = Some(PathBuf::from(value)),
                 "catalog_file" => catalog_file = Some(PathBuf::from(value)),
+                "cloud" => {
+                    cloud_http = match value {
+                        "http" => true,
+                        "mock" => false,
+                        _ => {
+                            return Err(ConfigError::BadNumber {
+                                key: key.to_string(),
+                                value: value.to_string(),
+                            });
+                        }
+                    };
+                }
                 "max_limit_ml" => max_limit_ml = number(key, value)?,
                 "step_interval_ms" => step_interval_ms = number(key, value)?,
                 "utc_offset_min" => {
@@ -159,6 +175,7 @@ impl EdgeConfig {
             step_interval_ms,
             utc_offset_minutes,
             catalog_file,
+            cloud_http,
         })
     }
 

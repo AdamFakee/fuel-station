@@ -19,6 +19,9 @@ mod auth;
 mod catalog;
 mod cloud_sink;
 mod file_source;
+mod http_common;
+mod http_sink;
+mod http_source;
 mod master_data_source;
 mod mock_data;
 
@@ -27,6 +30,10 @@ pub use catalog::{
     PersonEntry, PersonKind, PersonStatus, PumpEntry, SensorEntry, TerminalEntry,
 };
 pub use file_source::{FileMasterData, load_catalog};
+
+pub use http_common::{HttpSettings, format_rfc3339, parse_rfc3339, stable_id};
+pub use http_sink::HttpCloudSink;
+pub use http_source::HttpMasterData;
 
 pub use cloud_sink::MockCloudSink;
 pub use master_data_source::MockMasterData;

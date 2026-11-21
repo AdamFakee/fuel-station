@@ -113,6 +113,43 @@ fn session_detail(path: String, session_id: i64) -> Result<Value, String> {
     ops::session_detail(&path, session_id)
 }
 
+// ---------- điều khiển edge-service thật ----------
+
+#[tauri::command]
+fn service_status(conf: String) -> Value {
+    dev_console::service::status(&conf)
+}
+
+#[tauri::command]
+async fn service_start(conf: String) -> Result<Value, String> {
+    dev_console::service::start(&conf)
+}
+
+#[tauri::command]
+async fn service_stop(conf: String) -> Result<Value, String> {
+    dev_console::service::stop(&conf)
+}
+
+#[tauri::command]
+fn service_log(conf: String, lines: Option<usize>) -> Result<Vec<String>, String> {
+    dev_console::service::log_tail(&conf, lines.unwrap_or(200))
+}
+
+#[tauri::command]
+async fn cloud_check(conf: String, db: Option<String>) -> Result<Value, String> {
+    dev_console::service::cloud_check(&conf, db.as_deref())
+}
+
+#[tauri::command]
+fn outbox_overview(path: String) -> Result<Value, String> {
+    ops::outbox_overview(&path)
+}
+
+#[tauri::command]
+fn outbox_retry(path: String, id: Option<i64>) -> Result<usize, String> {
+    ops::outbox_retry(&path, id)
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -135,6 +172,13 @@ fn main() {
             dashboard,
             session_list,
             session_detail,
+            service_status,
+            service_start,
+            service_stop,
+            service_log,
+            cloud_check,
+            outbox_overview,
+            outbox_retry,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| eprintln!("không chạy được dev-console: {e}"));
