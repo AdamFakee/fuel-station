@@ -97,3 +97,19 @@ fn a_missing_file_is_reported() {
 
     assert!(matches!(error, ConfigError::Unreadable { .. }));
 }
+
+/// `catalog_file` là tùy chọn: có thì đọc, không thì `None` (dùng dữ liệu giả)
+#[test]
+fn the_catalog_file_is_optional() {
+    let without = EdgeConfig::parse(MINIMAL).expect("hợp lệ");
+    let with = EdgeConfig::parse(&format!(
+        "{MINIMAL}\ncatalog_file = D:\\dev\\catalog.json\n"
+    ))
+    .expect("hợp lệ");
+
+    assert!(without.catalog_file.is_none());
+    assert_eq!(
+        with.catalog_file.expect("có").to_string_lossy(),
+        "D:\\dev\\catalog.json"
+    );
+}

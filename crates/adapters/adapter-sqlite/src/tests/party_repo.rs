@@ -26,6 +26,7 @@ fn person(id: i64, kind: PartyKind, status: PartyStatus) -> Person {
         status,
         valid_from: None,
         valid_to: None,
+        allowed_here: true,
     }
 }
 
@@ -89,7 +90,7 @@ fn sensor(serial: u32, pump_id: i64, com: &str, version: u64) -> Change {
         pump_id: PumpId(pump_id),
         com_port: com.to_string(),
         baud: 9600,
-        cloud_id: format!("sensor{serial}"),
+        cloud_id: format!("sensor-of-pump{pump_id}"),
         version,
     })
 }
@@ -830,7 +831,7 @@ fn station_config_issues_reports_pump_missing_sensor_or_terminal() {
     );
 }
 
-/// một trụ một cảm biến, một máy chấm công
+/// một trụ một cảm biến (cảm biến mới của cùng trụ thay thế cái cũ, không thêm), một máy chấm công
 #[test]
 fn pump_has_at_most_one_sensor_and_one_terminal() {
     let store = SqliteStore::open_in_memory().expect("mở DB");
@@ -844,15 +845,39 @@ fn pump_has_at_most_one_sensor_and_one_terminal() {
         "c1",
     );
 
-    let second_sensor = store
-        .apply(&batch(vec![sensor(1002, 1, "COM2", 1)], "c2"), NOW)
-        .expect_err("trụ đã có cảm biến");
+    apply(&store, vec![sensor(1002, 1, "COM2", 2)], "c2");
     let second_terminal = store
-        .apply(&batch(vec![terminal("T9", 1, "192.168.1.9", 1)], "c2"), NOW)
+        .apply(&batch(vec![terminal("T9", 1, "192.168.1.9", 1)], "c3"), NOW)
         .expect_err("trụ đã có máy");
 
-    assert_eq!(second_sensor.kind(), ErrorKind::Conflict);
+    let sensors: Vec<(i64, String)> = store
+        .with_connection(|c| {
+            c.prepare("SELECT serial, com_port FROM sensor")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .expect("đọc cảm biến");
+    assert_eq!(sensors, vec![(1002, "COM2".to_string())]);
     assert_eq!(second_terminal.kind(), ErrorKind::Conflict);
+}
+
+/// hai trụ cùng serial cảm biến (mặc định 1234) nhưng khác cổng COM là hợp lệ
+#[test]
+fn two_pumps_may_share_a_sensor_serial_on_different_com_ports() {
+    let store = SqliteStore::open_in_memory().expect("mở DB");
+
+    apply(
+        &store,
+        vec![
+            pump(1, 1),
+            sensor(1234, 1, "COM1", 1),
+            pump(2, 1),
+            sensor(1234, 2, "COM2", 1),
+        ],
+        "c1",
+    );
+
+    assert_eq!(count_rows(&store, "sensor"), 2);
 }
 
 /// COM trùng, địa chỉ máy chấm công trùng bị DB chặn

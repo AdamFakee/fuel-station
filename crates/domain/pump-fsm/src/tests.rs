@@ -15,7 +15,6 @@ fn setup_ready_fsm(limit_ml: Ml, since: TimeMs) -> PumpFsm {
         limit_ml,
         at: since,
     });
-    fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
     fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOn)));
     fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::SetLimit(
         limit_ml,
@@ -31,15 +30,11 @@ fn normal_flow_locked_to_pumping_to_locked() {
     let mut fsm = PumpFsm::new();
     assert_eq!(fsm.state(), &State::Locked);
 
-    // 1. Nhận Authorized -> gửi RemoteOn
+    // 1. Nhận Authorized -> gửi AllowOn (RemoteOn đã gửi một lần lúc nối bộ số, không gửi lại mỗi phiên)
     let effects = fsm.handle(Event::Authorized {
         limit_ml: Ml(50_000),
         at: TimeMs(1_000),
     });
-    assert_eq!(effects, vec![Effect::Send(PumpCommand::RemoteOn)]);
-
-    // 2. Nhận ACK RemoteOn -> gửi AllowOn
-    let effects = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
     assert_eq!(effects, vec![Effect::Send(PumpCommand::AllowOn)]);
 
     // 3. Nhận ACK AllowOn -> gửi SetLimit(50_000)
@@ -89,36 +84,72 @@ fn normal_flow_locked_to_pumping_to_locked() {
     );
     assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingAllowOff));
 
-    // 7. Nhận ACK AllowOff -> gửi RemoteOff
+    // 7. Nhận ACK AllowOff -> về Locked an toàn + Announce(Idle). KHÔNG có RemoteOff: không có chế độ thủ công.
     let effects = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOff)));
-    assert_eq!(effects, vec![Effect::Send(PumpCommand::RemoteOff)]);
-    assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingRemoteOff));
-
-    // 8. Nhận ACK RemoteOff -> về Locked an toàn + Announce(Idle)
-    let effects = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOff)));
     assert_eq!(effects, vec![Effect::Announce(PromptKind::Idle)]);
     assert_eq!(fsm.state(), &State::Locked);
 }
 
-/// 0x01 ON, 0x02 ON, 0x03: đúng thứ tự
+/// nối bộ số: RemoteOn một lần, rồi khóa (AllowOff), rồi mới Locked
 #[test]
-fn unlock_sends_remote_on_then_allow_then_set_limit_in_order() {
+fn connecting_turns_remote_on_once_then_locks_before_accepting_work() {
     let mut fsm = PumpFsm::new();
 
-    // 1. Bước 1: 0x01 ON (RemoteOn)
+    // 1. Nối được bộ số: RemoteOn
+    assert_eq!(fsm.startup(), vec![Effect::Send(PumpCommand::RemoteOn)]);
+    assert_eq!(fsm.state(), &State::Connecting);
+
+    // Chưa nhận việc khi đang nối
+    let ignored = fsm.handle(Event::Authorized {
+        limit_ml: Ml(1_000),
+        at: TimeMs(1),
+    });
+    assert!(ignored.is_empty());
+    assert_eq!(fsm.state(), &State::Connecting);
+
+    // 2. ACK RemoteOn -> khóa (AllowOff)
+    let effects = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
+    assert_eq!(effects, vec![Effect::Send(PumpCommand::AllowOff)]);
+    assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingAllowOff));
+
+    // 3. ACK AllowOff -> Locked, sẵn sàng nhận việc
+    fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOff)));
+    assert_eq!(fsm.state(), &State::Locked);
+}
+
+/// bộ số không nhận RemoteOn thì Faulted (không dám nhận việc); Retry làm lại từ đầu
+#[test]
+fn a_rejected_remote_on_faults_and_retry_reconnects() {
+    let mut fsm = PumpFsm::new();
+    let _ = fsm.startup();
+
+    let effects = fsm.handle(Event::CommandRejected {
+        cmd: PumpCommand::RemoteOn,
+        reason: "bộ số chưa bật điều khiển từ xa (rf)".to_string(),
+    });
+    assert!(matches!(fsm.state(), State::Faulted { .. }));
+    assert!(effects.iter().any(|e| matches!(e, Effect::Alert(_))));
+
+    let retry = fsm.handle(Event::Retry);
+    assert_eq!(retry, vec![Effect::Send(PumpCommand::RemoteOn)]);
+    assert_eq!(fsm.state(), &State::Connecting);
+}
+
+/// mở khóa: 0x02 ON rồi 0x03, đúng thứ tự (RemoteOn không nằm trong chuỗi mở khóa)
+#[test]
+fn unlock_sends_allow_then_set_limit_in_order() {
+    let mut fsm = PumpFsm::new();
+
+    // 1. Bước 1: 0x02 ON (AllowOn)
     let e1 = fsm.handle(Event::Authorized {
         limit_ml: Ml(30_000),
         at: TimeMs(1_000),
     });
-    assert_eq!(e1, vec![Effect::Send(PumpCommand::RemoteOn)]);
+    assert_eq!(e1, vec![Effect::Send(PumpCommand::AllowOn)]);
 
-    // 2. Bước 2: 0x02 ON (AllowOn)
-    let e2 = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
-    assert_eq!(e2, vec![Effect::Send(PumpCommand::AllowOn)]);
-
-    // 3. Bước 3: 0x03 (SetLimit)
-    let e3 = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOn)));
-    assert_eq!(e3, vec![Effect::Send(PumpCommand::SetLimit(Ml(30_000)))]);
+    // 2. Bước 2: 0x03 (SetLimit)
+    let e2 = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOn)));
+    assert_eq!(e2, vec![Effect::Send(PumpCommand::SetLimit(Ml(30_000)))]);
 }
 
 /// 20 s chưa bóp cò thì nhắc một lần
@@ -168,12 +199,11 @@ fn locks_and_records_timed_out_when_ready_timeout_elapses() {
 fn reverts_with_allow_off_when_set_limit_rejected() {
     let mut fsm = PumpFsm::new();
 
-    // Mở RemoteOn và AllowOn thành công
+    // Mở AllowOn thành công
     fsm.handle(Event::Authorized {
         limit_ml: Ml(20_000),
         at: TimeMs(1_000),
     });
-    fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
     fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::AllowOn)));
 
     // Lệnh SetLimit 0x03 bị từ chối (bộ số báo lỗi)
@@ -218,7 +248,7 @@ fn locks_after_every_result_including_failures() {
     assert!(e3.contains(&Effect::Send(PumpCommand::AllowOff)));
 }
 
-/// bơm ngoài hệ thống: giành lại quyền, khóa, cảnh báo
+/// bơm ngoài hệ thống: khóa ngay và cảnh báo
 #[test]
 fn takes_back_control_and_alerts_when_pumping_while_locked() {
     let mut fsm = PumpFsm::new();
@@ -231,9 +261,8 @@ fn takes_back_control_and_alerts_when_pumping_while_locked() {
         seq: 99,
     }));
 
-    // Phải Alert, giành lại quyền RemoteOn, và khóa van AllowOff ngay lập tức!
+    // Phải Alert và khóa van AllowOff ngay lập tức!
     assert!(effects.iter().any(|e| matches!(e, Effect::Alert(_))));
-    assert!(effects.contains(&Effect::Send(PumpCommand::RemoteOn)));
     assert!(effects.contains(&Effect::Send(PumpCommand::AllowOff)));
     assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingAllowOff));
 }
@@ -264,20 +293,22 @@ fn enters_faulted_when_lock_fails_and_waits_for_retry() {
     });
     assert_eq!(e_reject, vec![Effect::Announce(PromptKind::Error)]);
 
-    // Nhận lệnh can thiệp Retry -> quay lại gửi lại lệnh khóa AllowOff
+    // Nhận lệnh can thiệp Retry -> làm lại từ đầu: RemoteOn (idempotent), ACK thì khóa AllowOff
     let e_retry = fsm.handle(Event::Retry);
-    assert_eq!(e_retry, vec![Effect::Send(PumpCommand::AllowOff)]);
+    assert_eq!(e_retry, vec![Effect::Send(PumpCommand::RemoteOn)]);
+    assert_eq!(fsm.state(), &State::Connecting);
+    let e_lock = fsm.handle(Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)));
+    assert_eq!(e_lock, vec![Effect::Send(PumpCommand::AllowOff)]);
     assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingAllowOff));
 }
 
-/// khởi động: khóa trước
+/// khởi động: bật điều khiển từ xa trước, rồi khóa, chưa nhận việc cho tới khi khóa xong
 #[test]
 fn locks_on_startup_before_accepting_work() {
     let mut fsm = PumpFsm::new();
 
-    // Khi hệ thống khởi động nguồn: gọi startup() để khóa van trước
     let effects = fsm.startup();
 
-    assert_eq!(effects, vec![Effect::Send(PumpCommand::AllowOff)]);
-    assert_eq!(fsm.state(), &State::Locking(LockingStep::AwaitingAllowOff));
+    assert_eq!(effects, vec![Effect::Send(PumpCommand::RemoteOn)]);
+    assert_eq!(fsm.state(), &State::Connecting);
 }

@@ -13,9 +13,12 @@ dependencies = [
 name = "adapter-cloud-http"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "station-core",
  "station-ports",
  "station-testkit",
+ "thiserror",
 ]
 
 [[package]]
@@ -262,6 +265,7 @@ dependencies = [
  "pairing-fsm",
  "pump-fsm",
  "rusqlite",
+ "serde_json",
  "station-core",
  "station-ports",
  "station-testkit",

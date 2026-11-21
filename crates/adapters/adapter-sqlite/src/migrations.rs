@@ -9,6 +9,8 @@ use rusqlite::Connection;
 const MIGRATIONS: &[(u32, &str)] = &[
     (1, include_str!("../migrations/0001_init.sql")),
     (2, include_str!("../migrations/0002_face_image.sql")),
+    (3, include_str!("../migrations/0003_party_allowed_here.sql")),
+    (4, include_str!("../migrations/0004_sensor_identity.sql")),
 ];
 
 /// Áp mọi migration chưa áp.

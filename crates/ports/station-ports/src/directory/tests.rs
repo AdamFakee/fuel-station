@@ -40,6 +40,7 @@ fn driver_resolved() -> Resolved {
             status: PartyStatus::Active,
             valid_from: None,
             valid_to: None,
+            allowed_here: true,
         },
         credential_id: CredentialId(70),
         method: Method::Card,

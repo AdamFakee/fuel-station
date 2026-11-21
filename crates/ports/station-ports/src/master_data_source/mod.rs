@@ -126,8 +126,8 @@ pub struct TerminalRecord {
 pub enum Removed {
     /// Trụ bị gỡ.
     Pump(PumpId),
-    /// Cảm biến bị gỡ.
-    Sensor(SensorSerial),
+    /// Cảm biến của trụ này bị gỡ (mỗi trụ đúng một cảm biến; serial có thể trùng giữa các trụ nên không dùng làm khóa).
+    Sensor(PumpId),
     /// Máy chấm công bị gỡ.
     Terminal(TerminalId),
 }

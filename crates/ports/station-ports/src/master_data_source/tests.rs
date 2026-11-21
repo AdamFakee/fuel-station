@@ -41,6 +41,7 @@ fn party_change(id: i64) -> Change {
             status: PartyStatus::Active,
             valid_from: None,
             valid_to: None,
+            allowed_here: true,
         },
         plate: None,
         cloud_id: format!("c{id}"),

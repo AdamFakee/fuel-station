@@ -12,3 +12,6 @@ tools/console/
 # Công cụ dev (Tauri): build riêng
 tools/dev-console/src-tauri/target/
 tools/dev-console/src-tauri/gen/
+
+# Dữ liệu dev cục bộ (catalog có mật khẩu máy chấm công, DB, edge.conf)
+dev/

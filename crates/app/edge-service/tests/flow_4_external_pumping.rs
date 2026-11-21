@@ -22,12 +22,8 @@ fn pumping_while_locked_is_taken_over_and_locked_without_a_sale() {
     let commands = h.sim(1).control_commands();
     assert_eq!(
         commands,
-        vec![
-            DriverCommand::RemoteOn,
-            DriverCommand::AllowOff,
-            DriverCommand::RemoteOff
-        ],
-        "chiếm quyền điều khiển, cắt van, rồi trả về trạng thái khóa"
+        vec![DriverCommand::AllowOff],
+        "cắt van ngay (điều khiển từ xa vẫn bật từ lúc nối bộ số)"
     );
     let state = h.sim(1).snapshot();
     assert_eq!(
@@ -35,7 +31,7 @@ fn pumping_while_locked_is_taken_over_and_locked_without_a_sale() {
         DriverState::Finished,
         "cắt van thì lần bơm kết thúc"
     );
-    assert!(!state.allowed && !state.remote_on);
+    assert!(!state.allowed && state.remote_on);
     assert_eq!(
         h.count("SELECT count(*) FROM fuel_session"),
         0,

@@ -47,8 +47,8 @@ CREATE TABLE pump (                        -- THÔNG TIN TRỤ
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE sensor (                      -- CẢM BIẾN của trụ: bộ số Montech, nói chuyện qua cổng COM
-  serial     INTEGER PRIMARY KEY,          -- serial bộ số: dùng để đóng khung lệnh RS-485. KHÔNG kiểm tra lại với thiết bị
-  pump_id    INTEGER NOT NULL UNIQUE REFERENCES pump (id),     -- một trụ một cảm biến
+  pump_id    INTEGER PRIMARY KEY REFERENCES pump (id),         -- một trụ một cảm biến
+  serial     INTEGER NOT NULL,             -- địa chỉ RS-485 của bộ số, CÓ THỂ TRÙNG giữa các trụ (mặc định 1234); cảm biến nhận diện theo (com_port, serial)
   com_port   TEXT NOT NULL UNIQUE,         -- mỗi trụ một cổng COM RIÊNG, do người vận hành quy hoạch trên server, vd 'COM7'
   baud       INTEGER NOT NULL DEFAULT 9600,
   cloud_id   TEXT UNIQUE,
@@ -189,7 +189,7 @@ CREATE TABLE sale (
   raw_hex      TEXT,                        -- khung gốc, để đối soát
   started_at   INTEGER, finished_at INTEGER,
   driver_name  TEXT NOT NULL, vehicle_name TEXT NOT NULL, plate TEXT,  -- ảnh chụp lúc bán
-  UNIQUE (sensor_serial, seq)               -- chống ghi trùng cùng một lần bơm
+  UNIQUE (pump_id, seq)                     -- chống ghi trùng cùng một lần bơm của cùng một trụ (sale có cột pump_id; serial chỉ để đối soát)
 );
 
 -- Nhật ký xác thực (chỉ thêm, không sửa, không xóa theo nghiệp vụ)
@@ -213,7 +213,7 @@ CREATE INDEX ix_auth_at ON auth_log (at_ms);
 -- Hộp thư đi: xem mục 5
 CREATE TABLE outbox (
   id              INTEGER PRIMARY KEY,                -- thứ tự gửi
-  idempotency_key TEXT NOT NULL UNIQUE,               -- vd "sale:1234:49" để phía nhận chống trùng
+  idempotency_key TEXT NOT NULL UNIQUE,               -- vd "sale:3:49" (trụ 3, lần bơm 49) để phía nhận chống trùng
   topic           TEXT NOT NULL,                      -- vd "sale.completed", "session.closed"
   payload         TEXT NOT NULL,                      -- JSON
   created_at      INTEGER NOT NULL,

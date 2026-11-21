@@ -12,7 +12,6 @@ use topology_planner::{PumpConfig, SensorConfig, TerminalConfig};
 pub(crate) const fn to_driver_command(command: PumpCommand) -> DriverCommand {
     match command {
         PumpCommand::RemoteOn => DriverCommand::RemoteOn,
-        PumpCommand::RemoteOff => DriverCommand::RemoteOff,
         PumpCommand::AllowOn => DriverCommand::AllowOn,
         PumpCommand::AllowOff => DriverCommand::AllowOff,
         PumpCommand::SetLimit(ml) => DriverCommand::SetLimit(ml),
@@ -24,7 +23,6 @@ pub(crate) const fn to_driver_command(command: PumpCommand) -> DriverCommand {
 pub(crate) const fn from_driver_command(command: DriverCommand) -> PumpCommand {
     match command {
         DriverCommand::RemoteOn => PumpCommand::RemoteOn,
-        DriverCommand::RemoteOff => PumpCommand::RemoteOff,
         DriverCommand::AllowOn => PumpCommand::AllowOn,
         DriverCommand::AllowOff => PumpCommand::AllowOff,
         DriverCommand::SetLimit(ml) => PumpCommand::SetLimit(ml),

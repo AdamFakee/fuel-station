@@ -209,10 +209,13 @@ impl UreqHttp {
     fn send_once(&self, agent: &ureq::Agent, request: &HttpRequest) -> PortResult<ureq::Response> {
         let url = format!("{}{}", self.endpoint.base_url(), request.path);
         let authorization = self.authorization(request.method, &request.path)?;
-        let builder = agent
+        let mut builder = agent
             .request(request.method.as_str(), &url)
-            .set("Authorization", &authorization)
-            .timeout(Duration::from_millis(request.timeout.0));
+            .set("Authorization", &authorization);
+        // Thời gian chờ 0 nghĩa là không giới hạn tổng (luồng sự kiện dài hạn): đặt 0 ms sẽ hết hạn ngay lập tức.
+        if request.timeout.0 > 0 {
+            builder = builder.timeout(Duration::from_millis(request.timeout.0));
+        }
         let result = match &request.body {
             Body::Empty => builder.send_bytes(&[]),
             Body::Bytes { content_type, data } => {
@@ -225,6 +228,9 @@ impl UreqHttp {
                 interval,
             } => builder
                 .set("Content-Type", content_type)
+                // Khai báo độ dài để `ureq` ghi thẳng từng khung. Nếu để chunked, bộ mã hóa gom khoảng 8 KB rồi mới gửi một cục:
+                // máy nhận dồn cục (burst) và không phát ra tiếng (đã đo bằng máy giả).
+                .set("Content-Length", &data.len().to_string())
                 .send(PacedReader::new(
                     data.clone(),
                     *chunk,

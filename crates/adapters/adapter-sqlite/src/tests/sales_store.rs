@@ -172,7 +172,7 @@ fn saving_a_sale_writes_sale_completes_session_and_queues_the_outbox() {
     let key: String = store
         .with_connection(|c| c.query_row("SELECT idempotency_key FROM outbox", [], |r| r.get(0)))
         .expect("đọc khóa");
-    assert_eq!(key, "sale:1234:49");
+    assert_eq!(key, "sale:3:49"); // sale:<trụ>:<số thứ tự>
 }
 
 /// lỗi giữa chừng thì cả hai cùng hoàn tác: phiên chưa ở `pumping` thì trigger chặn bước `completed`, sale và outbox không được ghi

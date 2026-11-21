@@ -148,7 +148,7 @@ fn strips_echo_of_own_request_before_decoding() {
     assert_eq!(reply, DriverReply::Ack(DriverCommand::AllowOff));
 }
 
-/// có echo thì lệnh mà phản hồi thật cũng giống hệt khung gửi (cho phép, tắt từ xa) bị từ chối, vì không phân biệt được
+/// có echo thì lệnh mà phản hồi thật cũng giống hệt khung gửi (cho phép) bị từ chối, vì không phân biệt được
 #[test]
 fn commands_whose_real_ack_equals_the_request_are_refused_when_echo_is_present() {
     let (mut driver, _) = driver_with(echoing_pump);
@@ -156,15 +156,11 @@ fn commands_whose_real_ack_equals_the_request_are_refused_when_echo_is_present()
     let allow = driver
         .send(DriverCommand::AllowOn)
         .expect_err("không phân biệt được");
-    let remote_off = driver
-        .send(DriverCommand::RemoteOff)
-        .expect_err("không phân biệt được");
     let remote_on = driver
         .send(DriverCommand::RemoteOn)
         .expect("phân biệt được: ACK khác khung gửi");
 
     assert_eq!(allow.kind(), ErrorKind::Unavailable);
-    assert_eq!(remote_off.kind(), ErrorKind::Unavailable);
     assert_eq!(remote_on, DriverReply::Ack(DriverCommand::RemoteOn));
 }
 
@@ -366,7 +362,6 @@ fn control_commands_send_the_right_command_codes_and_values() {
         DriverCommand::AllowOn,
         DriverCommand::SetLimit(Ml(150_000)),
         DriverCommand::AllowOff,
-        DriverCommand::RemoteOff,
     ] {
         driver.send(command).expect("không lỗi");
     }
@@ -386,7 +381,6 @@ fn control_commands_send_the_right_command_codes_and_values() {
             (0x02, 0x00), // cho phép: 0x00
             (0x03, 0xF0), // 150 000 ml = 0x000249F0, byte thấp trước
             (0x02, 0x01), // không cho: 0x01
-            (0x01, 0x00), // tắt điều khiển từ xa
         ]
     );
 }

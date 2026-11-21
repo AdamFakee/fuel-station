@@ -23,7 +23,6 @@ impl PumpDriver for FakeDriver {
                 sale_seq: 49,
             }),
             DriverCommand::RemoteOn
-            | DriverCommand::RemoteOff
             | DriverCommand::AllowOn
             | DriverCommand::AllowOff
             | DriverCommand::SetLimit(_) => Ok(DriverReply::Ack(command)),

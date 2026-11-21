@@ -41,8 +41,8 @@ fn waits_for_the_server_then_builds_three_pumps_and_locks_each_one() {
     for pump in 1..=3 {
         assert_eq!(
             h.sim(pump).control_commands(),
-            vec![DriverCommand::AllowOff, DriverCommand::RemoteOff],
-            "trụ {pump} khóa bộ số lúc khởi động (bộ số có thể đang ở trạng thái lạ sau mất điện)"
+            vec![DriverCommand::RemoteOn, DriverCommand::AllowOff],
+            "trụ {pump} bật điều khiển từ xa rồi khóa bộ số lúc khởi động (bộ số có thể đang ở trạng thái lạ sau mất điện)"
         );
     }
     assert_eq!(h.count("SELECT count(*) FROM pump"), 3);
@@ -97,6 +97,6 @@ fn a_pump_that_cannot_start_does_not_stop_the_others_and_is_retried() {
     );
     assert_eq!(
         h.sim(2).control_commands(),
-        vec![DriverCommand::AllowOff, DriverCommand::RemoteOff]
+        vec![DriverCommand::RemoteOn, DriverCommand::AllowOff]
     );
 }

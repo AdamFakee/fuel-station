@@ -20,16 +20,15 @@ fn face_then_vehicle_card_unlocks_pumps_records_the_sale_and_locks_again() {
     assert_eq!(h.service.running_pumps(), vec![PumpId(1)]);
     assert_eq!(h.service.pump_activity(PumpId(1)), Some(PumpActivity::Idle));
 
-    // 1) Tài xế quẹt mặt rồi xe quẹt thẻ: ghép cặp, mở khóa theo đúng thứ tự RemoteOn, AllowOn, SetLimit.
+    // 1) Tài xế quẹt mặt rồi xe quẹt thẻ: ghép cặp, mở khóa theo đúng thứ tự AllowOn, SetLimit (RemoteOn đã gửi một lần lúc nối bộ số).
     h.present(1, driver_face());
     h.present(1, vehicle_card());
     h.step();
     assert_eq!(
         h.sim(1).control_commands(),
         vec![
-            DriverCommand::AllowOff,
-            DriverCommand::RemoteOff, // khóa lúc khởi động
-            DriverCommand::RemoteOn,
+            DriverCommand::RemoteOn, // nối bộ số: bật điều khiển từ xa, một lần
+            DriverCommand::AllowOff, // rồi khóa
             DriverCommand::AllowOn,
             DriverCommand::SetLimit(Ml(500_000)),
         ]
@@ -67,12 +66,15 @@ fn face_then_vehicle_card_unlocks_pumps_records_the_sale_and_locks_again() {
     );
     let tail = h.sim(1).control_commands();
     assert_eq!(
-        &tail[tail.len() - 2..],
-        [DriverCommand::AllowOff, DriverCommand::RemoteOff],
-        "khóa: cắt van trước, tắt điều khiển sau"
+        tail.last(),
+        Some(&DriverCommand::AllowOff),
+        "hết phiên chỉ khóa van; không bao giờ tắt điều khiển từ xa"
     );
     let state = h.sim(1).snapshot();
-    assert!(!state.allowed && !state.remote_on, "bộ số đã khóa");
+    assert!(
+        !state.allowed && state.remote_on,
+        "van đóng, điều khiển từ xa vẫn bật"
+    );
     assert_eq!(h.service.pump_activity(PumpId(1)), Some(PumpActivity::Idle));
 
     // 4) Thông báo cho tài xế: khóa lúc khởi động, sẵn sàng, rồi khóa lại.
@@ -107,7 +109,7 @@ fn face_then_vehicle_card_unlocks_pumps_records_the_sale_and_locks_again() {
     let sent = h.cloud.received();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].topic, "sale.completed");
-    assert_eq!(sent[0].id, "sale:1234:1");
+    assert_eq!(sent[0].id, "sale:1:1"); // sale:<trụ>:<số thứ tự>
     assert_eq!(h.strings("SELECT status FROM outbox"), vec!["sent"]);
 }
 

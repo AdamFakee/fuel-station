@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use adapter_cloud_http::{MockCloudSink, MockConfig, MockMasterData};
+use adapter_cloud_http::{FileMasterData, MockCloudSink, MockConfig, MockMasterData};
 use adapter_sqlite::SqliteStore;
 use edge_service::config::EdgeConfig;
 use edge_service::real_devices::RealDevices;
@@ -19,6 +19,7 @@ use edge_service::system_clock::SystemClock;
 use edge_service::topology_task::ExecutionMode;
 use edge_service::wiring::{EdgeService, Ports};
 use log::{LevelFilter, Log, Metadata, Record};
+use station_ports::master_data_source::MasterDataSource;
 
 /// Bộ ghi log tối giản ra stderr.
 struct StderrLogger {
@@ -75,6 +76,18 @@ fn run() -> Result<(), String> {
     );
     let clock = Arc::new(SystemClock);
 
+    // Server chưa có: nguồn danh mục là tệp catalog (do dev-console sửa) nếu có catalog_file, không thì dữ liệu giả.
+    let master: Arc<dyn MasterDataSource> = match &config.catalog_file {
+        Some(path) => {
+            log::info!("danh mục lấy từ tệp {}", path.display());
+            Arc::new(FileMasterData::new(path))
+        }
+        None => {
+            log::info!("danh mục lấy từ dữ liệu giả (chưa đặt catalog_file)");
+            Arc::new(MockMasterData::new(&MockConfig::default()))
+        }
+    };
+
     let ports = Ports {
         clock: clock.clone(),
         directory: store.clone(),
@@ -82,8 +95,7 @@ fn run() -> Result<(), String> {
         sales: store.clone(),
         outbox: store.clone(),
         repo: store,
-        // Server chưa có: dữ liệu giả.
-        master: Arc::new(MockMasterData::new(&MockConfig::default())),
+        master,
         cloud: Arc::new(MockCloudSink::new()),
     };
     let devices = Arc::new(RealDevices::new(clock, config.utc_offset_minutes));

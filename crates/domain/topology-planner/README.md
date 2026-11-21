@@ -34,8 +34,7 @@ Hàm thuần: kiểm tra cấu hình trạm từ server (trụ, cảm biến, m�
 | `DuplicatePumpId` | hai trụ cùng mã |
 | `MissingSensor`, `MissingTerminal` | trụ thiếu cảm biến hoặc máy chấm công |
 | `EmptyComPort` | cổng COM rỗng (hoặc chỉ có khoảng trắng) |
-| `DuplicateSensorSerial` | hai trụ cùng serial cảm biến |
-| `DuplicateComPort` | hai trụ cùng cổng COM (không phân biệt hoa thường: `com1` và `COM1` là một) |
+| `DuplicateComPort` | hai trụ cùng cổng COM (cảm biến nhận diện theo cổng COM + serial; serial được phép trùng, mặc định 1234) (không phân biệt hoa thường: `com1` và `COM1` là một) |
 | `SharedTerminal` | hai trụ dùng chung một mã máy chấm công |
 | `DuplicateTerminalAddress` | hai máy cùng IP và cổng (cùng IP khác cổng thì hợp lệ) |
 | `InvalidHost` | địa chỉ không phải IP |

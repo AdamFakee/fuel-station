@@ -6,7 +6,7 @@ Gửi và nhận khung RS-485 với bộ số Montech qua cổng serial. Cài po
 
 ## Input
 
-- `DriverCommand` từ port `PumpDriver`: `RemoteOn`, `RemoteOff`, `AllowOn`, `AllowOff`, `SetLimit`, `ReadStatus`.
+- `DriverCommand` từ port `PumpDriver`: `RemoteOn`, `AllowOn`, `AllowOff`, `SetLimit`, `ReadStatus`.
 - Cấu hình cảm biến (từ server): cổng COM (riêng cho mỗi trụ, cố định), baud, serial (dùng để đóng khung lệnh).
 - `Clock` (epoch gửi kèm mỗi lệnh là giây Unix lấy từ đồng hồ này).
 
@@ -41,7 +41,7 @@ Gửi và nhận khung RS-485 với bộ số Montech qua cổng serial. Cài po
 Bộ chuyển USB-RS485 có echo nghe lại chính khung ta gửi. Phản hồi thành công của `0x01 Off`, `0x02 Allow` và `0x05` lại **giống hệt** khung gửi đi, nên echo bị nhầm thành "bộ số đã xác nhận".
 
 - Trước lệnh điều khiển đầu tiên, driver **dò echo** bằng một lệnh đọc (`0x06`): nhận về đúng khung mình gửi (9 byte Data, không hợp lệ làm phản hồi 37 byte) thì chắc chắn có echo.
-- Có echo: khung giống hệt khung gửi bị bỏ. Lệnh mà phản hồi thật cũng giống hệt khung gửi (`RemoteOff`, `AllowOn`, in hóa đơn) **bị từ chối** (`Unavailable`), vì không phân biệt được ("khóa điều khiển" như phần mềm của hãng). Các lệnh còn lại (`RemoteOn`, `AllowOff`, `SetLimit`, đọc) vẫn chạy bình thường vì phản hồi thật khác khung gửi.
+- Có echo: khung giống hệt khung gửi bị bỏ. Lệnh mà phản hồi thật cũng giống hệt khung gửi (`AllowOn`, in hóa đơn) **bị từ chối** (`Unavailable`), vì không phân biệt được ("khóa điều khiển" như phần mềm của hãng). Các lệnh còn lại (`RemoteOn`, `AllowOff`, `SetLimit`, đọc) vẫn chạy bình thường vì phản hồi thật khác khung gửi.
 - Không có echo: phản hồi giống hệt khung gửi là ACK thật.
 
 Hệ quả cần biết: nếu gặp bộ chuyển có echo thì không mở van (`AllowOn`) được. Giải pháp là đổi bộ chuyển không echo, không phải làm cho adapter đoán.

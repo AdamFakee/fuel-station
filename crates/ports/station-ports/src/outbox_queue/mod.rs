@@ -17,7 +17,7 @@ pub struct OutboxId(pub i64);
 pub struct OutboxRow {
     /// Mã dòng.
     pub id: OutboxId,
-    /// Khóa chống trùng, ví dụ `sale:1234:49`.
+    /// Khóa chống trùng, ví dụ `sale:3:49` (trụ 3, lần bơm thứ 49).
     pub idempotency_key: String,
     /// Chủ đề, ví dụ `sale.completed`.
     pub topic: String,

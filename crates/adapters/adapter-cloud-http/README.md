@@ -34,6 +34,8 @@ Nói chuyện với cloud: kéo thay đổi danh mục và đẩy outbox. Cài `
 |---|---|
 | `mock_data` | Sinh dữ liệu giả **xác định**: `MockConfig`, `initial_changes`, `update_wave`. |
 | `master_data_source` | `MockMasterData` cài `MasterDataSource` trên một nhật ký thay đổi trong bộ nhớ; cursor là vị trí trong nhật ký; có `publish` để nối thêm thay đổi. |
+| `catalog` | Kiểu của **tệp catalog JSON** (`Catalog`, `PumpEntry`, `PersonEntry`, `CredentialEntry`...): `validate()` kiểm tra mã duy nhất, `version` từ 1, xe chỉ có thẻ, mã nhân viên chữ và số tối đa 32; `to_changes()` đổi thành `Change` đúng thứ tự (trụ, cảm biến, máy, người, thẻ, mặt). |
+| `file_source` | `FileMasterData` cài `MasterDataSource` bằng tệp catalog (thay server khi dev): cursor là `revision` của tệp; cùng cursor thì lô rỗng, khác thì trả toàn bộ; tệp chưa có là `Unavailable`, tệp hỏng là `InvalidData`. Công cụ `tools/dev-console` sửa tệp này. |
 | `cloud_sink` | `MockCloudSink` cài `CloudSink`: nhớ envelope, loại trùng theo `id`, giả lập lỗi bằng `fail_next`. |
 | `auth` | (chưa làm) xác thực với cloud thật. |
 
@@ -53,11 +55,13 @@ Có đủ các tình huống thật để thử luật: người bị cấm, ng�
 
 **Đã kiểm chứng:** dữ liệu mặc định áp sạch vào `adapter-sqlite` thật (450 người, 805 credential, 240 ảnh mặt, 3465 dòng đồng bộ gồm 3 máy x 1155 bản ghi), kể cả đợt cập nhật (tài xế bị cấm sinh hành động `Delete`). Kiểm bằng một test tạm rồi gỡ ra, vì adapter không được phụ thuộc adapter khác; khi có `edge-service` thì đây là một test luồng chính thức ở đó.
 
-## Test (18 test đạt, 5 chờ server thật)
+## Test (31 test đạt, 5 chờ server thật)
 
 Dữ liệu: số lượng 300/150/3, xác định, đổi hạt giống thì đổi tên nhưng không đổi mã, xe chỉ có thẻ, mã duy nhất (người, mã nhân viên, credential, số thẻ đang hiệu lực, COM, địa chỉ máy), vừa ràng buộc DB (mã chữ và số tối đa 32, version từ 1), người đứng trước credential, có đủ các ca đặc biệt, mỗi trụ đủ cảm biến và máy chấm công.
 
 Nguồn: kéo hết các lô theo cursor đúng thứ tự, kéo từ cuối thì rỗng, cursor sai là `InvalidData`, kéo lại cùng cursor cho cùng kết quả, đợt cập nhật nhận được từ cursor cũ, cấu hình nhỏ cũng dùng được.
+
+Catalog và nguồn tệp (13): chuyển đúng thứ tự thay đổi, từ chối mã trùng, xe có mặt, hiệu lực ngược, ảnh sai chỗ, hai credential đang dùng cùng số, `version` 0; nguồn tệp trả toàn bộ rồi rỗng khi cùng cursor, thấy thay đổi sau khi sửa tệp, tệp chưa có hay hỏng.
 
 Cloud giả: loại trùng theo `id`, giả lập lỗi tạm thời và từ chối.
 

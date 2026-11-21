@@ -179,7 +179,7 @@ impl PumpController {
 
     /// Hoạt động hiện tại, để `topology-planner` biết thay đổi nào áp được ngay.
     ///
-    /// Trụ đã khóa không có phiên chờ là `Idle`; đã khóa nhưng đang chờ ghép cặp là `SessionPending`; mọi trạng thái còn lại (đang mở khóa, chờ bóp cò,
+    /// Trụ đã khóa không có phiên chờ là `Idle`; đã khóa nhưng đang chờ ghép cặp là `SessionPending`; mọi trạng thái còn lại (đang nối bộ số, đang mở khóa, chờ bóp cò,
     /// đang bơm, đang khóa, sự cố) là `Pumping`: chưa an toàn để dừng hay đóng cổng COM.
     #[must_use]
     pub fn activity(&self) -> PumpActivity {
@@ -190,7 +190,8 @@ impl PumpController {
                     PumpActivity::SessionPending
                 }
             },
-            PumpState::Enabling(_)
+            PumpState::Connecting
+            | PumpState::Enabling(_)
             | PumpState::Ready { .. }
             | PumpState::Pumping { .. }
             | PumpState::Locking(_)

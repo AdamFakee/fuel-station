@@ -80,7 +80,7 @@ fn migration_applies_cleanly_on_empty_database() {
         })
         .expect("đếm bảng");
 
-    assert_eq!(version, 2);
+    assert_eq!(version, 4);
     assert_eq!(tables, 4);
 }
 
@@ -96,7 +96,7 @@ fn migration_is_idempotent() {
     let version: u32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("đọc phiên bản");
-    assert_eq!(version, 2);
+    assert_eq!(version, 4);
     drop(store);
 }
 
@@ -349,6 +349,7 @@ fn audit_log_accepts_every_kind_and_reject_reason() {
         RejectReason::NotYetValid,
         RejectReason::WrongKind,
         RejectReason::DirectoryError,
+        RejectReason::NotAllowedHere,
     ] {
         let mut entry = AuditEntry::new(TimeMs(1), AuditKind::PairExpired);
         entry.decision = Some(AuditDecision::Reject);
@@ -356,7 +357,7 @@ fn audit_log_accepts_every_kind_and_reject_reason() {
         store.append(&entry).expect("lý do hợp lệ");
     }
 
-    assert_eq!(count_rows(&store, "auth_log"), 12);
+    assert_eq!(count_rows(&store, "auth_log"), 13);
 }
 
 /// không sửa được dòng đã ghi

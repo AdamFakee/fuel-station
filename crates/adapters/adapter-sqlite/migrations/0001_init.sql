@@ -167,7 +167,7 @@ CREATE TABLE auth_log (
   method       TEXT, external_id TEXT,
   party_id     INTEGER, party_kind TEXT, party_name TEXT,           -- ảnh chụp lúc xác thực
   decision     TEXT CHECK (decision IN ('accept','reject')),
-  reason       TEXT,                                                 -- Unknown, WrongKind, Blocked, Expired, NotYetValid, DirectoryError
+  reason       TEXT,                                                 -- Unknown, WrongKind, Blocked, Expired, NotYetValid, DirectoryError, NotAllowedHere
   session_id   INTEGER REFERENCES fuel_session(id),
   detail       TEXT                                                  -- JSON, thông tin thêm
 );

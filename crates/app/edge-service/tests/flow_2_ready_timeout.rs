@@ -58,12 +58,9 @@ fn reminds_after_20_seconds_and_locks_after_60() {
         ]
     );
     let commands = h.sim(1).control_commands();
-    assert_eq!(
-        &commands[commands.len() - 2..],
-        [DriverCommand::AllowOff, DriverCommand::RemoteOff]
-    );
+    assert_eq!(commands.last(), Some(&DriverCommand::AllowOff));
     let state = h.sim(1).snapshot();
-    assert!(!state.allowed && !state.remote_on);
+    assert!(!state.allowed && state.remote_on);
     assert_eq!(h.service.pump_activity(PumpId(1)), Some(PumpActivity::Idle));
 
     assert_eq!(

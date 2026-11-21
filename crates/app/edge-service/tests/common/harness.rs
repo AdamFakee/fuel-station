@@ -108,6 +108,7 @@ fn person(
         status,
         valid_from: None,
         valid_to,
+        allowed_here: true,
     }
 }
 
@@ -320,7 +321,7 @@ impl FakeDevices {
         }
     }
 
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             broken: Mutex::new(std::collections::HashSet::new()),
             pumps: Mutex::new(HashMap::new()),

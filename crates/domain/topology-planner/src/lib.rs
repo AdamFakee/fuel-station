@@ -132,16 +132,6 @@ pub enum ConfigError {
         /// Trụ có cổng COM rỗng.
         pump: PumpId,
     },
-    /// Hai trụ cùng serial cảm biến.
-    #[error("serial cảm biến {serial:?} dùng cho cả trụ {first:?} và {second:?}")]
-    DuplicateSensorSerial {
-        /// Serial bị trùng.
-        serial: SensorSerial,
-        /// Trụ khai báo trước.
-        first: PumpId,
-        /// Trụ khai báo sau.
-        second: PumpId,
-    },
     /// Hai trụ cùng cổng COM.
     #[error("cổng COM {com_port} dùng cho cả trụ {first:?} và {second:?}")]
     DuplicateComPort {
@@ -230,7 +220,6 @@ fn claim<K: Hash + Eq, V: Clone>(map: &mut HashMap<K, V>, key: K, owner: V) -> O
 pub fn validate(pumps: &[PumpConfig]) -> Result<(), Vec<ConfigError>> {
     let mut errors = Vec::new();
     let mut pump_ids: HashSet<PumpId> = HashSet::new();
-    let mut serials: HashMap<SensorSerial, PumpId> = HashMap::new();
     let mut com_ports: HashMap<String, PumpId> = HashMap::new();
     let mut terminal_owners: HashMap<TerminalId, PumpId> = HashMap::new();
     let mut addresses: HashMap<(Ipv4, u32), TerminalId> = HashMap::new();
@@ -243,13 +232,6 @@ pub fn validate(pumps: &[PumpConfig]) -> Result<(), Vec<ConfigError>> {
         match &pump.sensor {
             None => errors.push(ConfigError::MissingSensor { pump: pump.id }),
             Some(sensor) => {
-                if let Some(first) = claim(&mut serials, sensor.serial, pump.id) {
-                    errors.push(ConfigError::DuplicateSensorSerial {
-                        serial: sensor.serial,
-                        first,
-                        second: pump.id,
-                    });
-                }
                 let com = normalize_com(&sensor.com_port);
                 if com.is_empty() {
                     errors.push(ConfigError::EmptyComPort { pump: pump.id });

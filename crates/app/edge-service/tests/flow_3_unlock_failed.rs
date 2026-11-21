@@ -24,17 +24,15 @@ fn a_rejected_set_limit_reverts_and_closes_the_valve() {
     assert_eq!(
         &commands[2..],
         [
-            DriverCommand::RemoteOn,
             DriverCommand::AllowOn,
             DriverCommand::SetLimit(Ml(500_000)), // bị từ chối
             DriverCommand::AllowOff,              // hoàn nguyên ngay
-            DriverCommand::RemoteOff,
         ]
     );
     let state = h.sim(1).snapshot();
     assert!(
-        !state.allowed && !state.remote_on,
-        "van đóng, điều khiển từ xa tắt"
+        !state.allowed && state.remote_on,
+        "van đóng, điều khiển từ xa vẫn bật"
     );
     assert_eq!(h.last_session_state(), "enable_failed");
     assert!(
@@ -89,7 +87,7 @@ fn a_rejected_lock_faults_the_pump_and_it_retries_until_locked() {
     h.advance_secs(6);
     h.step();
     let state = h.sim(1).snapshot();
-    assert!(!state.allowed && !state.remote_on);
+    assert!(!state.allowed && state.remote_on);
     assert_eq!(h.service.pump_activity(PumpId(1)), Some(PumpActivity::Idle));
 }
 
@@ -112,7 +110,7 @@ fn a_faulted_pump_refuses_new_unlocks() {
     assert!(
         !h.sim(1)
             .control_commands()
-            .contains(&DriverCommand::RemoteOn),
+            .contains(&DriverCommand::AllowOn),
         "không gửi lệnh mở khóa khi trụ đang sự cố"
     );
     assert!(

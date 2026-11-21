@@ -132,3 +132,26 @@ fn malformed_json_is_invalid_data() {
 
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 }
+
+/// giờ máy đổi đúng sang mili giây Unix, có tính múi giờ
+#[test]
+fn device_time_is_parsed_with_its_time_zone() {
+    use crate::event_mapper::parse_device_time;
+
+    assert_eq!(parse_device_time("1970-01-01T00:00:00Z"), Some(0));
+    assert_eq!(parse_device_time("1970-01-01T07:00:00+07:00"), Some(0));
+    assert_eq!(
+        parse_device_time("2026-11-18T12:54:07+08:00"),
+        Some(1_794_977_647_000)
+    );
+    assert_eq!(
+        parse_device_time("2026-11-18T04:54:07-00:00"),
+        Some(1_794_977_647_000)
+    );
+    assert_eq!(
+        parse_device_time("2026-11-18T04:54:07.250Z"),
+        Some(1_794_977_647_000)
+    );
+    assert_eq!(parse_device_time("hôm qua"), None);
+    assert_eq!(parse_device_time("2026-13-01T00:00:00Z"), None);
+}

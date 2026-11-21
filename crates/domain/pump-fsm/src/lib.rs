@@ -8,7 +8,7 @@
 //! - `Event::Cancel` (hủy phiên bơm), `Event::Retry` (thử khóa lại sau sự cố).
 //!
 //! # Output
-//! - Trạng thái: `Locked`, `Enabling`, `Ready`, `Pumping`, `Locking`, `Faulted`.
+//! - Trạng thái: `Connecting`, `Locked`, `Enabling`, `Ready`, `Pumping`, `Locking`, `Faulted`.
 //! - `Vec<Effect>`: `Send(cmd)`, `Announce(kind)`, `Record(outcome)`, `Alert(msg)`.
 //!
 //! # Không làm
@@ -21,12 +21,11 @@
 //! `// [Current State] -- Event --> [Next State] + [Effect]`. Muốn biết hệ thống làm gì khi gặp một tình huống thì chỉ cần đọc bảng đó.
 //!
 //! # Chu trình Montech & An toàn
-//! - **Mở khóa van tuần tự (Enabling)**: Gửi lệnh `0x01 RemoteOn` -> nhận ACK gửi `0x02 AllowOn` -> nhận ACK gửi `0x03 SetLimit(Ml)`.
-//!   Nhận ACK SetLimit thì chuyển sang `Ready` và thông báo loa sẵn sàng bóp cò.
-//! - **Khóa van an toàn (Locking)**: Luôn gửi `0x02 AllowOff` trước (cắt dòng xăng ngay lập tức) -> nhận ACK mới gửi `0x01 RemoteOff`.
+//! - **Kết nối (Connecting)**: ngay khi nối được bộ số: `0x01 RemoteOn` (một lần, giữ mãi, **không có chế độ thủ công**) -> ACK -> `0x02 AllowOff` (khóa) -> ACK -> `Locked`.
+//! - **Mở khóa van tuần tự (Enabling)**: có xác thực thì `0x02 AllowOn` -> nhận ACK gửi `0x03 SetLimit(Ml)`. ACK SetLimit thì sang `Ready`, loa báo sẵn sàng bóp cò.
+//! - **Khóa van an toàn (Locking)**: hết phiên thì chỉ gửi `0x02 AllowOff` (cắt dòng xăng ngay) -> ACK thì `Locked`. **Không bao giờ gửi `RemoteOff`**.
 //! - **Hoàn nguyên khi bị từ chối**: Nếu lệnh `0x03 SetLimit` bị từ chối, FSM lập tức gửi `0x02 AllowOff` để thu hồi quyền xả xăng.
-//! - **Bơm ngoài hệ thống khi đang Locked**: Nếu phát hiện số nhảy trong lúc đang khóa, FSM lập tức chiếm lại quyền điều khiển
-//!   (`RemoteOn` + `AllowOff`) và phát cảnh báo an ninh `Alert`.
+//! - **Bơm ngoài hệ thống khi đang Locked**: Nếu phát hiện số nhảy trong lúc đang khóa, FSM lập tức gửi `AllowOff` và phát cảnh báo an ninh `Alert`.
 //! - **Cô lập sự cố (Faulted)**: Nếu lệnh khóa van bị lỗi hoặc từ chối, FSM chuyển sang `Faulted`, cô lập cột bơm và chờ người can thiệp `Retry`.
 //!
 //! Chi tiết ở `README.md` cùng thư mục.
@@ -80,8 +79,6 @@ pub enum DeviceStatus {
 pub enum PumpCommand {
     /// 0x01 ON: Bật chế độ điều khiển từ xa.
     RemoteOn,
-    /// 0x01 OFF: Tắt chế độ điều khiển từ xa.
-    RemoteOff,
     /// 0x02 ON: Cho phép bơm (mở van).
     AllowOn,
     /// 0x02 OFF: Cấm bơm (đóng van).
@@ -162,11 +159,6 @@ pub enum Effect {
 /// Các bước chi tiết trong quá trình mở khóa van (Enabling).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnablingStep {
-    /// Chờ ACK của lệnh RemoteOn (0x01 ON).
-    AwaitingRemoteOn {
-        /// Hạn mức ml sẽ đặt.
-        limit_ml: Ml,
-    },
     /// Chờ ACK của lệnh AllowOn (0x02 ON).
     AwaitingAllowOn {
         /// Hạn mức ml sẽ đặt.
@@ -184,16 +176,16 @@ pub enum EnablingStep {
 pub enum LockingStep {
     /// Chờ ACK của lệnh AllowOff (0x02 OFF) để ngắt van bơm.
     AwaitingAllowOff,
-    /// Chờ ACK của lệnh RemoteOff (0x01 OFF) để tắt quyền điều khiển.
-    AwaitingRemoteOff,
 }
 
 /// Trạng thái của cột bơm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
+    /// Vừa nối bộ số: đã gửi `RemoteOn` (0x01 ON), chờ ACK. Chưa nhận việc. Sau ACK thì khóa (`AllowOff`) rồi mới `Locked`.
+    Connecting,
     /// Cột bơm đang bị khóa an toàn (van đóng, không cho phép bơm).
     Locked,
-    /// Đang trong quá trình mở khóa tuần tự (0x01 ON -> 0x02 ON -> 0x03 SetLimit).
+    /// Đang trong quá trình mở khóa tuần tự (0x02 ON -> 0x03 SetLimit).
     Enabling(EnablingStep),
     /// Cột bơm đã mở van và cài hạn mức, đang chờ tài xế bóp cò.
     Ready {
@@ -211,7 +203,7 @@ pub enum State {
         /// Lượng xăng đã chảy tính đến thời điểm hiện tại.
         dispensed_ml: Ml,
     },
-    /// Đang trong quá trình khóa tuần tự (0x02 OFF trước -> 0x01 OFF sau).
+    /// Đang khóa: đã gửi 0x02 OFF, chờ ACK.
     Locking(LockingStep),
     /// Sự cố nghiêm trọng (ví dụ lệnh khóa van bị từ chối hoặc kẹt cơ khí). Cần can thiệp!
     Faulted {
@@ -255,14 +247,38 @@ fn transition_table(state: State, event: Event, config: &PumpConfig) -> (State, 
     match (state, event) {
         // ================= Formula: [Current State] -- Event --> [Next State] + [Effect] =================
 
-        // ----------------- State::Locked -----------------
-        // [Locked] -- Authorized(limit) --> [Enabling(AwaitingRemoteOn)] + Send(RemoteOn)
-        (State::Locked, Event::Authorized { limit_ml, at: _ }) => (
-            State::Enabling(EnablingStep::AwaitingRemoteOn { limit_ml }),
-            vec![Effect::Send(PumpCommand::RemoteOn)],
+        // ----------------- State::Connecting -----------------
+        // [Connecting] -- Ack(RemoteOn) --> [Locking(AwaitingAllowOff)] + Send(AllowOff)   (nối xong thì khóa ngay)
+        (State::Connecting, Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn))) => (
+            State::Locking(LockingStep::AwaitingAllowOff),
+            vec![Effect::Send(PumpCommand::AllowOff)],
         ),
 
-        // [Locked] -- Status(Pumping) [Bơm trộm/bơm ngoài hệ thống] --> [Locking(AwaitingAllowOff)] + Alert + Send(RemoteOn) + Send(AllowOff)
+        // [Connecting] -- CommandRejected --> [Faulted] + Alert   (không bật được điều khiển từ xa thì không dám nhận việc)
+        (State::Connecting, Event::CommandRejected { cmd, reason }) => (
+            State::Faulted {
+                reason: format!("Không bật được điều khiển từ xa ({cmd:?}): {reason}"),
+            },
+            vec![Effect::Alert(format!(
+                "Bộ số không nhận RemoteOn ({cmd:?}): {reason}"
+            ))],
+        ),
+
+        // [Connecting] -- Other Reply | Tick | Authorized | Cancel | Retry --> [Connecting]
+        (State::Connecting, Event::Reply(_))
+        | (State::Connecting, Event::Tick(_))
+        | (State::Connecting, Event::Authorized { .. })
+        | (State::Connecting, Event::Cancel)
+        | (State::Connecting, Event::Retry) => (State::Connecting, Vec::new()),
+
+        // ----------------- State::Locked -----------------
+        // [Locked] -- Authorized(limit) --> [Enabling(AwaitingAllowOn)] + Send(AllowOn)
+        (State::Locked, Event::Authorized { limit_ml, at: _ }) => (
+            State::Enabling(EnablingStep::AwaitingAllowOn { limit_ml }),
+            vec![Effect::Send(PumpCommand::AllowOn)],
+        ),
+
+        // [Locked] -- Status(Pumping) [Bơm trộm/bơm ngoài hệ thống] --> [Locking(AwaitingAllowOff)] + Alert + Send(AllowOff)
         (
             State::Locked,
             Event::Reply(DeviceReply::Status {
@@ -276,7 +292,6 @@ fn transition_table(state: State, event: Event, config: &PumpConfig) -> (State, 
                 Effect::Alert(format!(
                     "Cảnh báo: Bơm ngoài hệ thống khi đang Locked! Đã chảy {dispensed_ml:?}"
                 )),
-                Effect::Send(PumpCommand::RemoteOn),
                 Effect::Send(PumpCommand::AllowOff),
             ],
         ),
@@ -289,15 +304,6 @@ fn transition_table(state: State, event: Event, config: &PumpConfig) -> (State, 
         | (State::Locked, Event::Retry) => (State::Locked, Vec::new()),
 
         // ----------------- State::Enabling -----------------
-        // [Enabling(AwaitingRemoteOn)] -- Ack(RemoteOn) --> [Enabling(AwaitingAllowOn)] + Send(AllowOn)
-        (
-            State::Enabling(EnablingStep::AwaitingRemoteOn { limit_ml }),
-            Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOn)),
-        ) => (
-            State::Enabling(EnablingStep::AwaitingAllowOn { limit_ml }),
-            vec![Effect::Send(PumpCommand::AllowOn)],
-        ),
-
         // [Enabling(AwaitingAllowOn)] -- Ack(AllowOn) --> [Enabling(AwaitingSetLimit)] + Send(SetLimit)
         (
             State::Enabling(EnablingStep::AwaitingAllowOn { limit_ml }),
@@ -562,19 +568,10 @@ fn transition_table(state: State, event: Event, config: &PumpConfig) -> (State, 
         ),
 
         // ----------------- State::Locking -----------------
-        // [Locking(AwaitingAllowOff)] -- Ack(AllowOff) --> [Locking(AwaitingRemoteOff)] + Send(RemoteOff)
+        // [Locking(AwaitingAllowOff)] -- Ack(AllowOff) --> [Locked] + Announce(Idle)
         (
             State::Locking(LockingStep::AwaitingAllowOff),
             Event::Reply(DeviceReply::Ack(PumpCommand::AllowOff)),
-        ) => (
-            State::Locking(LockingStep::AwaitingRemoteOff),
-            vec![Effect::Send(PumpCommand::RemoteOff)],
-        ),
-
-        // [Locking(AwaitingRemoteOff)] -- Ack(RemoteOff) --> [Locked] + Announce(Idle)
-        (
-            State::Locking(LockingStep::AwaitingRemoteOff),
-            Event::Reply(DeviceReply::Ack(PumpCommand::RemoteOff)),
         ) => (State::Locked, vec![Effect::Announce(PromptKind::Idle)]),
 
         // [Locking] -- CommandRejected --> FAULTED! Cực kỳ nguy hiểm: van hoặc đường truyền không ngắt được!
@@ -595,11 +592,10 @@ fn transition_table(state: State, event: Event, config: &PumpConfig) -> (State, 
         | (State::Locking(step_kind), Event::Retry) => (State::Locking(step_kind), Vec::new()),
 
         // ----------------- State::Faulted -----------------
-        // [Faulted] -- Retry --> [Locking(AwaitingAllowOff)] + Send(AllowOff)
-        (State::Faulted { .. }, Event::Retry) => (
-            State::Locking(LockingStep::AwaitingAllowOff),
-            vec![Effect::Send(PumpCommand::AllowOff)],
-        ),
+        // [Faulted] -- Retry --> [Connecting] + Send(RemoteOn)   (làm lại từ đầu: bật điều khiển từ xa rồi khóa)
+        (State::Faulted { .. }, Event::Retry) => {
+            (State::Connecting, vec![Effect::Send(PumpCommand::RemoteOn)])
+        }
 
         // [Faulted] -- Authorized --> [Faulted] + Announce(Error)
         (State::Faulted { reason }, Event::Authorized { .. }) => (
@@ -656,11 +652,11 @@ impl PumpFsm {
         &self.state
     }
 
-    /// Khởi động: sinh lệnh khóa an toàn lúc bật nguồn trước khi nhận việc.
+    /// Khởi động (lúc nối được bộ số): bật điều khiển từ xa (`RemoteOn`), rồi khóa (`AllowOff`), rồi mới nhận việc.
     #[must_use]
     pub fn startup(&mut self) -> Vec<Effect> {
-        self.state = State::Locking(LockingStep::AwaitingAllowOff);
-        vec![Effect::Send(PumpCommand::AllowOff)]
+        self.state = State::Connecting;
+        vec![Effect::Send(PumpCommand::RemoteOn)]
     }
 
     /// Tiếp nhận sự kiện và chuyển trạng thái.

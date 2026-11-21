@@ -23,7 +23,7 @@ fn refuses_to_unlock_when_the_pump_status_is_stale() {
     assert!(
         !h.sim(1)
             .control_commands()
-            .contains(&DriverCommand::RemoteOn),
+            .contains(&DriverCommand::AllowOn),
         "không gửi lệnh mở khóa"
     );
     assert_eq!(h.count("SELECT count(*) FROM fuel_session"), 0);

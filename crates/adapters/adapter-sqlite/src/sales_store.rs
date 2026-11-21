@@ -3,7 +3,7 @@
 //! **Nguyên tử:** lưu giao dịch, chuyển phiên sang `completed` và ghi outbox `sale.completed` nằm trong MỘT giao dịch SQLite: hoặc có cả
 //! ba, hoặc không có gì. Đổi sang trạng thái cuối không bơm (`timed_out`, `enable_failed`, `cancelled`) cũng ghi outbox `session.closed` cùng lúc.
 //!
-//! **Luật do DB giữ:** trigger `trg_session_guard` chặn bước chuyển trạng thái sai (báo `Conflict`); `UNIQUE (sensor_serial, seq)` chống
+//! **Luật do DB giữ:** trigger `trg_session_guard` chặn bước chuyển trạng thái sai (báo `Conflict`); `UNIQUE (pump_id, seq)` chống
 //! ghi trùng cùng một lần bơm; `UNIQUE (session_id)` đảm bảo mỗi phiên tối đa một giao dịch.
 //!
 //! Phiên phải ở `pumping` thì mới `save_sale` được (trigger chỉ cho `pumping -> completed`): `edge-service` phải báo `Pumping` trước.
@@ -200,10 +200,10 @@ impl SalesStore for SqliteStore {
                 return Ok(Inside::NoSession);
             };
             let inserted = transaction.execute(
-                "INSERT INTO sale (session_id, sensor_serial, seq, pumped_ml, cost_raw, price_raw, total_ml,
+                "INSERT INTO sale (session_id, pump_id, sensor_serial, seq, pumped_ml, cost_raw, price_raw, total_ml,
                                    total_cash_raw, raw_hex, started_at, finished_at, driver_name, vehicle_name, plate)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT (sensor_serial, seq) DO NOTHING",
+                 VALUES (?1, ?15, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT (pump_id, seq) DO NOTHING",
                 params![
                     sale.session.0,
                     sensor_serial,
@@ -219,10 +219,11 @@ impl SalesStore for SqliteStore {
                     sale.driver_name,
                     sale.vehicle_name,
                     sale.plate,
+                    info.pump_id,
                 ],
             )?;
             if inserted == 0 {
-                // Cùng (serial, số thứ tự) đã lưu rồi: không đụng gì thêm, không ghi outbox lần hai.
+                // Cùng (trụ, số thứ tự) đã lưu rồi: không đụng gì thêm, không ghi outbox lần hai.
                 return Ok(Inside::Done(SaveOutcome::Duplicate));
             }
             transaction.execute(
@@ -250,7 +251,7 @@ impl SalesStore for SqliteStore {
             });
             insert_outbox(
                 &transaction,
-                &format!("sale:{sensor_serial}:{seq}"),
+                &format!("sale:{}:{seq}", info.pump_id),
                 "sale.completed",
                 &payload.to_string(),
                 closed_ms,

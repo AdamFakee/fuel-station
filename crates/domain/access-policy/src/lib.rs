@@ -77,7 +77,8 @@ pub fn check(lookup: Lookup, now: TimeMs) -> Verdict {
 fn check_found(resolved: &Resolved, now: TimeMs) -> Verdict {
     let rejection = credential_rejection(resolved)
         .or_else(|| status_rejection(resolved))
-        .or_else(|| validity_rejection(resolved, now));
+        .or_else(|| validity_rejection(resolved, now))
+        .or_else(|| scope_rejection(resolved));
 
     match rejection {
         Some(reason) => Verdict::Reject(reason),
@@ -123,6 +124,17 @@ fn validity_rejection(resolved: &Resolved, now: TimeMs) -> Option<RejectReason> 
         }
     }
     None
+}
+
+/// Luật 5: xe không được phép đổ ở cửa hàng này thì từ chối (`NotAllowedHere`).
+///
+/// Đứng cuối để xe vừa hết hạn vừa sai cửa hàng báo lý do hết hạn trước.
+fn scope_rejection(resolved: &Resolved) -> Option<RejectReason> {
+    if resolved.person.allowed_here {
+        None
+    } else {
+        Some(RejectReason::NotAllowedHere)
+    }
 }
 
 #[cfg(test)]

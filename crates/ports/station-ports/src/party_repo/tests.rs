@@ -159,6 +159,7 @@ fn party(id: i64, version: u64) -> Change {
             status: PartyStatus::Active,
             valid_from: None,
             valid_to: None,
+            allowed_here: true,
         },
         plate: None,
         cloud_id: format!("c{id}"),

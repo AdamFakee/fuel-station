@@ -487,3 +487,5 @@ fn classifies_5xx_and_timeouts_as_retryable() {
 fn classifies_4xx_as_rejected_not_retryable() {
     panic!("chưa viết test này: bỏ #[ignore] thì phải viết thân test");
 }
+
+mod catalog;

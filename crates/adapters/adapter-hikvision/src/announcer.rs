@@ -15,12 +15,16 @@ use station_core::{DurationMs, PortError, PortResult, PumpId};
 use station_ports::announcer::{Announcer, Prompt};
 
 use crate::g711::{SAMPLE_RATE, silence, tone};
-use crate::http::{Body, Http, HttpMethod, HttpRequest};
+use crate::http::{Body, Http, HttpMethod, HttpRequest, HttpResponse};
 
 /// Số byte mỗi khung G.711 µ-law 8 kHz trong 20 ms.
 pub(crate) const FRAME_BYTES: usize = 160;
 /// Khoảng cách giữa hai khung.
 pub(crate) const FRAME_INTERVAL: DurationMs = DurationMs(20);
+/// Khoảng lặng đệm đầu mỗi đoạn âm thanh (ms).
+const LEAD_IN_MS: u32 = 800;
+/// Thời gian chờ thêm phản hồi sau khi gửi hết âm thanh (máy có thể không trả lời).
+const AUDIO_REPLY_GRACE_MS: u64 = 3_000;
 const CHANNEL: &str = "/ISAPI/System/TwoWayAudio/channels/1";
 
 /// Nguồn âm thanh cho từng thông báo.
@@ -34,12 +38,12 @@ pub struct BeepAudio;
 
 impl PromptAudio for BeepAudio {
     fn audio(&self, prompt: Prompt) -> Option<Vec<u8>> {
-        const LOUD: i16 = 12_000;
+        const LOUD: i16 = 30_000;
         let beep = |hz: u32, ms: u32| tone(hz, ms, LOUD);
         let gap = |ms: u32| silence(ms);
-        Some(match prompt {
+        let body = match prompt {
             // Một tiếng cao: sẵn sàng.
-            Prompt::Ready => beep(1_000, 300),
+            Prompt::Ready => beep(1_000, 1_200),
             // Hai tiếng ngắn: nhắc bóp cò.
             Prompt::RemindToStart => [beep(800, 120), gap(100), beep(800, 120)].concat(),
             // Một tiếng thấp ngắn: đã khóa.
@@ -57,7 +61,9 @@ impl PromptAudio for BeepAudio {
             Prompt::Error => beep(300, 800),
             // Hai tiếng trầm: bị từ chối.
             Prompt::Rejected(_) => [beep(400, 250), gap(120), beep(400, 250)].concat(),
-        })
+        };
+        // Mạch loa của máy cần thời gian khởi động: đoạn đầu luồng bị nuốt, nên đệm khoảng lặng trước tiếng bíp.
+        Some([silence(LEAD_IN_MS), body].concat())
     }
 }
 
@@ -82,6 +88,17 @@ fn put(path: &str, body: Body, timeout: DurationMs) -> HttpRequest {
         body,
         timeout,
     }
+}
+
+/// `?sessionId=...` lấy từ phản hồi `open` (XML `<sessionId>...</sessionId>`); không có thì rỗng.
+fn session_query(open_body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(open_body);
+    let id = text
+        .split_once("<sessionId>")
+        .and_then(|(_, rest)| rest.split_once("</sessionId>"))
+        .map(|(id, _)| id.trim())
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()));
+    id.map_or_else(String::new, |id| format!("?sessionId={id}"))
 }
 
 /// Mã hóa lỗi HTTP của một bước thành `PortError`.
@@ -109,24 +126,36 @@ impl Announcer for HikvisionAnnouncer {
         let duration_ms = u64::try_from(audio.len()).unwrap_or(0) * 1000 / u64::from(SAMPLE_RATE);
         let control_timeout = DurationMs(10_000);
 
-        check(
-            "open",
-            http.send(&put("open", Body::Empty, control_timeout))?
-                .status,
-        )?;
+        let opened = http.send(&put("open", Body::Empty, control_timeout))?;
+        check("open", opened.status)?;
+        // Máy trả `sessionId` khi mở kênh; `audioData` và `close` phải kèm nó (đã kiểm chứng trên DS-K1T342MFWX-E1).
+        let query = session_query(&opened.body);
+
+        let started = std::time::Instant::now();
         let streamed = http.send(&put(
-            "audioData",
+            &format!("audioData{query}"),
             Body::Paced {
                 content_type: "application/octet-stream".to_string(),
                 data: audio,
                 chunk: FRAME_BYTES,
                 interval: FRAME_INTERVAL,
             },
-            // Đủ thời gian cho cả đoạn phát cộng độ trễ mạng.
-            DurationMs(duration_ms + 10_000),
+            // Đủ thời gian phát cộng độ trễ mạng.
+            DurationMs(duration_ms + AUDIO_REPLY_GRACE_MS),
         ));
+        // Theo tài liệu ISAPI, `audioData` là kết nối giữ liên tục (không có Content-Length): máy có thể KHÔNG trả lời
+        // cho tới khi đóng kênh. Nên nếu đã gửi đủ thời lượng âm thanh rồi mới hết thời gian chờ phản hồi, coi như đã phát.
+        let streamed = match streamed {
+            Err(_) if started.elapsed().as_millis() >= u128::from(duration_ms) => {
+                Ok(HttpResponse {
+                    status: 200,
+                    body: Vec::new(),
+                })
+            }
+            other => other,
+        };
         // Luôn đóng kênh, dù gửi âm thanh có lỗi hay không.
-        let closed = http.send(&put("close", Body::Empty, control_timeout));
+        let closed = http.send(&put(&format!("close{query}"), Body::Empty, control_timeout));
 
         check("audioData", streamed?.status)?;
         check("close", closed?.status)

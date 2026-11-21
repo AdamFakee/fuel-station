@@ -138,7 +138,6 @@ impl<T: Transport> MontechPumpDriver<T> {
 fn to_request(command: DriverCommand) -> PortResult<Request> {
     Ok(match command {
         DriverCommand::RemoteOn => Request::SetRemoteControl(RemoteControl::On),
-        DriverCommand::RemoteOff => Request::SetRemoteControl(RemoteControl::Off),
         DriverCommand::AllowOn => Request::SetPumpPermission(PumpPermission::Allow),
         DriverCommand::AllowOff => Request::SetPumpPermission(PumpPermission::Deny),
         DriverCommand::SetLimit(Ml(ml)) => {

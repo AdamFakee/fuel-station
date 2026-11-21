@@ -5,42 +5,574 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fuel Station Dev Console</title>
 <style>
-  :root{--bg:#f5f7fa;--card:#fff;--ink:#17202b;--mut:#5b6877;--line:#d6dee8;--ok:#2f9e44;--warn:#d58a1f}
-  @media (prefers-color-scheme:dark){:root{--bg:#0f141a;--card:#171f29;--ink:#e6ebf1;--mut:#9aa8b8;--line:#2a3644}}
+  :root{
+    --bg:#f3f5f9;--card:#fff;--ink:#1b2430;--mut:#6b7788;--line:#e2e7ef;--soft:#f7f9fc;
+    --acc:#2f6fed;--acc-ink:#fff;--acc-soft:#e8f0ff;
+    --ok:#16874a;--ok-soft:#e3f6ec;--warn:#b86e00;--warn-soft:#fff2d9;--bad:#d1385c;--bad-soft:#fde8ed;
+    --shadow:0 1px 2px rgba(20,30,50,.06),0 4px 14px rgba(20,30,50,.05);--r:10px;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --bg:#0d1218;--card:#151c25;--ink:#e7ecf3;--mut:#8f9db0;--line:#263140;--soft:#1a232e;
+    --acc:#5b8cff;--acc-ink:#0b1220;--acc-soft:#1c2a45;
+    --ok:#4cc58a;--ok-soft:#16322a;--warn:#e3a43a;--warn-soft:#3a2d14;--bad:#f06b8c;--bad-soft:#3b1a25;
+    --shadow:0 1px 2px rgba(0,0,0,.4);}}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Segoe UI",sans-serif}
-  header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:baseline}
-  h1{font-size:18px;margin:0}
-  .tag{font-size:12px;color:var(--mut)}
-  main{padding:16px 20px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
-  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-  h2{font-size:14px;margin:0 0 6px}
-  .todo{color:var(--mut)}
-  code{background:rgba(127,127,127,.15);padding:1px 5px;border-radius:4px}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+    display:grid;grid-template-columns:190px 1fr;grid-template-rows:auto 1fr}
+  header{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 18px;background:var(--card);border-bottom:1px solid var(--line)}
+  h1{font-size:15px;margin:0;font-weight:700;letter-spacing:.2px}
+  header>.mut{font-size:12px}
+  header label.f{color:var(--ink)}
+  nav{display:flex;flex-direction:column;gap:2px;padding:12px 10px;background:var(--card);border-right:1px solid var(--line)}
+  nav button{all:unset;cursor:pointer;padding:8px 12px;border-radius:8px;color:var(--mut);font-weight:500}
+  nav button:hover{background:var(--soft);color:var(--ink)}
+  nav button.on{background:var(--acc-soft);color:var(--acc);font-weight:600}
+  main{padding:18px 22px;overflow:auto;min-width:0}
+  .tab{display:none}.tab.on{display:block}
+  h2{font-size:12px;margin:18px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;font-weight:700}
+  h2:first-child{margin-top:0}
+  .box h2:first-child{margin-top:0}
+  input,select,textarea{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;min-width:0;transition:border-color .12s,box-shadow .12s}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+  input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);padding:0;vertical-align:middle}
+  input:disabled{background:var(--soft);color:var(--mut)}
+  button.b{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-weight:500;transition:background .12s,border-color .12s}
+  button.b:hover{background:var(--soft);border-color:var(--acc)}
+  button.b:active{transform:translateY(1px)}
+  button.p{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+  button.p:hover{background:var(--acc);filter:brightness(1.08)}
+  button.d{color:var(--bad)}button.d:hover{background:var(--bad-soft);border-color:var(--bad)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  .grow{flex:1}
+  label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut);font-weight:500}
+  label.f input,label.f select{color:var(--ink);font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin:10px 0;box-shadow:var(--shadow)}
+  #msg .box{margin:0 0 12px;padding:10px 14px;font-weight:500}
+  #msg .box.ok{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+  #msg .box.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
+  #msg .box.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+  #msg{position:sticky;top:0;z-index:5}
+  .split{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;align-items:start}
+  .list{max-height:74vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card);box-shadow:var(--shadow)}
+  .item{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:8px;justify-content:space-between;align-items:center}
+  .item:last-child{border-bottom:none}
+  .item:hover{background:var(--soft)}.item.on{background:var(--acc-soft)}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:7px 10px;text-align:left;vertical-align:middle;font-size:13px;border-bottom:1px solid var(--line)}
+  th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;background:var(--soft);position:sticky;top:0}
+  tbody tr:hover td,tr[onclick]:hover td{background:var(--soft)}
+  td input,td select{width:100%}
+  #dashView>div[style*="overflow"],#dbView>div[style*="overflow"]{border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+  .mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 9px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+  .tag.ok{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+  .tag.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
+  .tag.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+  img.face{max-width:110px;max-height:110px;border-radius:10px;border:1px solid var(--line);object-fit:cover}
+  pre,code{font-family:"Cascadia Mono",Consolas,monospace}
+  code{background:var(--soft);padding:1px 6px;border-radius:5px;font-size:12px;word-break:break-all}
+  pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
+  .ok b,.bad b{font-weight:600}
+  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
 </style>
 </head>
 <body>
 <header>
   <h1>Fuel Station Dev Console</h1>
-  <span class="tag" id="status">đang nối với Rust…</span>
+  <span class="mut">công cụ dev, không chạy ở trạm</span>
+  <span class="grow"></span>
+  <label class="f" style="flex-direction:row;align-items:center;gap:6px">Catalog
+    <input id="catalogPath" size="44" placeholder="D:\fuel-station\dev\catalog.json">
+  </label>
+  <button class="b" onclick="pickCatalog()">Chọn…</button>
+  <button class="b" onclick="newCatalog()">Tạo mới…</button>
+  <button class="b" onclick="loadCatalog()">Tải lại</button>
+  <button class="b p" onclick="saveCatalog()">Lưu catalog</button>
+  <span id="rev" class="tag">chưa tải</span>
 </header>
+<nav>
+  <button class="on" data-tab="dashboard">Dashboard</button>
+  <button data-tab="sessions">Phiên đổ</button>
+  <button data-tab="stations">Trạm</button>
+  <button data-tab="people">Người &amp; xe</button>
+  <button data-tab="data">Dữ liệu (DB)</button>
+  <button data-tab="edge">Cấu hình edge</button>
+</nav>
 <main>
-  <section><h2>Trụ bơm (3 trụ)</h2><p class="todo">Chưa có. Mỗi trụ: trạng thái <code>pump-fsm</code>, <code>pairing-fsm</code>, thời gian còn lại.</p></section>
-  <section><h2>Event và Effect</h2><p class="todo">Chưa có. Dòng Event vào, Effect ra của các FSM.</p></section>
-  <section><h2>Khung RS-485</h2><p class="todo">Chưa có. Hex gửi và nhận, theo từng trụ.</p></section>
-  <section><h2>Dữ liệu</h2><p class="todo">Chưa có. <code>station_config</code>, <code>session_event</code>, <code>auth_log</code>, <code>outbox</code>.</p></section>
-  <section><h2>Giả lập</h2><p class="todo">Chưa có. Bơm credential giả, bóp cò giả, tua thời gian (<code>ManualClock</code>).</p></section>
+  <div id="msg"></div>
+
+  <!-- TRẠM -->
+  <!-- DASHBOARD -->
+  <div class="tab on" id="tab-dashboard">
+    <div class="row">
+      <label class="f grow">DB của edge-service (tự tìm từ dev/edge.conf, chỉ đọc)<input id="dbPath2" placeholder="D:\fuel-station\dev\data\station.db"></label>
+      <button class="b" onclick="autoFind(true)">Tự tìm lại</button>
+      <button class="b p" onclick="loadDashboard()">Làm mới</button>
+      <label><input type="checkbox" id="autoRefresh" onchange="toggleAuto()"> tự làm mới 3 giây</label>
+    </div>
+    <div id="dashView"><p class="mut">Chọn DB để xem.</p></div>
+  </div>
+
+  <!-- PHIÊN ĐỔ -->
+  <div class="tab" id="tab-sessions">
+    <div class="row">
+      <label class="f">Trụ<select id="sPump" onchange="loadSessions()"><option value="">Tất cả</option></select></label>
+      <label class="f">Trạng thái<select id="sState" onchange="loadSessions()"><option value="">Tất cả</option>
+        <option>paired</option><option>unlocking</option><option>ready</option><option>pumping</option><option>completed</option><option>enable_failed</option><option>timed_out</option><option>aborted</option><option>cancelled</option></select></label>
+      <button class="b p" onclick="loadSessions()" style="align-self:flex-end">Làm mới</button>
+    </div>
+    <div class="split" style="grid-template-columns:minmax(420px,1fr) 1fr">
+      <div class="list" id="sessionList"></div>
+      <div id="sessionDetail"><p class="mut">Chọn một phiên bên trái để xem chi tiết.</p></div>
+    </div>
+  </div>
+
+  <!-- TRẠM -->
+  <div class="tab" id="tab-stations">
+    <div class="row">
+      <button class="b" onclick="addPump()">+ Thêm trụ</button>
+      <button class="b" onclick="sample3()">Tạo mẫu 3 trụ</button>
+      <button class="b" onclick="refreshPorts()">Quét cổng COM</button>
+      <span class="mut" id="ports"></span>
+    </div>
+    <datalist id="comList"></datalist>
+    <div id="pumps"></div>
+  </div>
+
+  <!-- NGƯỜI & XE -->
+  <div class="tab" id="tab-people">
+    <div class="split">
+      <div>
+        <div class="row">
+          <input id="filter" class="grow" placeholder="Lọc theo mã, tên, biển số…" oninput="renderPeopleList()">
+        </div>
+        <div class="row">
+          <button class="b" onclick="addPerson('driver')">+ Tài xế</button>
+          <button class="b" onclick="addPerson('vehicle')">+ Xe</button>
+          <span class="mut" id="peopleCount"></span>
+        </div>
+        <div class="list" id="peopleList"></div>
+      </div>
+      <div id="personForm"><p class="mut">Chọn một người hoặc xe bên trái, hoặc thêm mới.</p></div>
+    </div>
+  </div>
+
+  <!-- CẤU HÌNH EDGE -->
+  <div class="tab" id="tab-edge">
+    <div class="row">
+      <label class="f grow">Tệp edge.conf<input id="edgePath" placeholder="D:\fuel-station\dev\edge.conf"></label>
+      <button class="b" onclick="pickEdge()">Chọn…</button>
+      <button class="b" onclick="loadEdge()">Tải</button>
+      <button class="b p" onclick="saveEdge()">Lưu</button>
+    </div>
+    <p class="mut">Cấu hình tối thiểu của edge-service. Trụ, cổng COM, máy chấm công nằm trong catalog (tab Trạm), không nằm ở đây.</p>
+    <div id="edgeForm" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))"></div>
+    <div class="row"><button class="b" onclick="useCurrentCatalog()">Đặt catalog_file = catalog đang mở</button></div>
+  </div>
+
+  <!-- DỮ LIỆU -->
+  <div class="tab" id="tab-data">
+    <div class="row">
+      <label class="f grow">Tệp DB của edge-service (chỉ đọc)<input id="dbPath" placeholder="D:\fuel-station\dev\edge.db"></label>
+      <button class="b" onclick="autoFind(true)">Tự tìm lại</button>
+      <button class="b p" onclick="loadDb()">Xem</button>
+    </div>
+    <div id="dbView"></div>
+  </div>
 </main>
+
 <script>
-  // Cầu nối giao diện <-> Rust (bật bởi "withGlobalTauri" trong tauri.conf.json).
-  const status = document.getElementById('status');
-  if (window.__TAURI__) {
-    window.__TAURI__.core.invoke('ping')
-      .then(msg => { status.textContent = msg; status.style.color = 'var(--ok)'; })
-      .catch(e => { status.textContent = 'lỗi: ' + e; status.style.color = 'var(--warn)'; });
-  } else {
-    status.textContent = 'đang mở ngoài Tauri (không có cầu nối Rust)';
+const { invoke } = window.__TAURI__.core;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+let catalog = { format: 1, revision: 0, pumps: [], people: [] };
+let original = clone(catalog);       // bản lúc tải/lưu, để tăng version đúng chỗ đã sửa
+let selected = null;                 // index trong catalog.people
+let lastPushLog = [];
+
+function say(text, kind = '') {
+  $('msg').innerHTML = text ? `<div class="box ${kind}">${esc(text)}</div>` : '';
+}
+const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
+  if (b.dataset.tab === 'dashboard') loadDashboard();
+  if (b.dataset.tab === 'sessions') loadSessions();
+});
+
+// ---------- catalog: tải, lưu ----------
+async function pickCatalog() { const p = await invoke('pick_file', { kind: 'json' }); if (p) { $('catalogPath').value = p; await loadCatalog(); } }
+async function newCatalog() { const p = await invoke('pick_save_file', { name: 'catalog.json' }); if (p) { $('catalogPath').value = p; catalog = { format: 1, revision: 0, pumps: [], people: [] }; original = clone(catalog); renderAll(); say('Catalog mới (chưa ghi ra đĩa). Thêm trụ, người rồi bấm Lưu catalog.'); } }
+async function loadCatalog() {
+  const path = $('catalogPath').value.trim();
+  if (!path) return say('Chưa có đường dẫn catalog.', 'warn');
+  try {
+    catalog = await invoke('load_catalog', { path });
+    original = clone(catalog); selected = null; lsSet('catalogPath', path);
+    renderAll(); say(`Đã tải ${catalog.pumps.length} trụ, ${catalog.people.length} người và xe (revision ${catalog.revision}).`, 'ok');
+  } catch (e) { say(String(e), 'bad'); }
+}
+
+/** Tăng version cho đúng thực thể đã đổi (so với bản lúc tải), bỏ qua chính trường version. */
+function bumpVersions() {
+  const strip = (o) => { const c = clone(o); delete c.version; return c; };
+  const changed = (now, was) => !was || JSON.stringify(strip(now)) !== JSON.stringify(strip(was));
+  for (const pump of catalog.pumps) {
+    const was = original.pumps.find((p) => p.id === pump.id);
+    const flat = (p) => ({ ...p, sensor: undefined, terminal: undefined });
+    pump.version = changed(flat(pump), was && flat(was)) ? (was ? was.version + 1 : 1) : was.version;
+    if (pump.sensor) { const w = was?.sensor; pump.sensor.version = changed(pump.sensor, w) ? (w ? w.version + 1 : 1) : w.version; }
+    if (pump.terminal) { const w = was?.terminal; pump.terminal.version = changed(pump.terminal, w) ? (w ? w.version + 1 : 1) : w.version; }
   }
+  for (const person of catalog.people) {
+    const was = original.people.find((p) => p.id === person.id);
+    for (const c of person.credentials) {
+      const w = was?.credentials.find((x) => x.id === c.id);
+      c.version = changed(c, w) ? (w ? w.version + 1 : 1) : w.version;
+    }
+    const flat = (p) => ({ ...p, credentials: undefined });
+    person.version = changed(flat(person), was && flat(was)) ? (was ? was.version + 1 : 1) : was.version;
+  }
+}
+
+async function saveCatalog() {
+  const path = $('catalogPath').value.trim();
+  if (!path) return say('Chưa có đường dẫn catalog.', 'warn');
+  try { readPersonForm(); } catch (e) { return say(String(e), 'bad'); }
+  bumpVersions();
+  try {
+    const revision = await invoke('save_catalog', { path, catalog });
+    catalog.revision = revision; original = clone(catalog); lsSet('catalogPath', path);
+    renderAll(); say(`Đã lưu, revision ${revision}. edge-service đang chạy sẽ thấy ở lần đồng bộ kế tiếp (tối đa 60 giây).`, 'ok');
+  } catch (e) { say(String(e), 'bad'); }
+}
+
+function renderAll() { $('rev').textContent = `revision ${catalog.revision}`; renderPumps(); renderPeopleList(); renderPersonForm(); }
+
+// ---------- tab Trạm ----------
+async function refreshPorts() {
+  const ports = await invoke('list_serial_ports');
+  $('comList').innerHTML = ports.map((p) => `<option value="${esc(p)}">`).join('');
+  $('ports').textContent = ports.length ? `Cổng COM trên máy: ${ports.join(', ')}` : 'Không thấy cổng COM nào.';
+}
+function blankTerminal(n) { return { id: `T${n}`, host: `192.168.1.${100 + n}`, port: 80, https: false, username: 'admin', password: '', version: 1 }; }
+function blankSensor(n) { return { serial: 1000 + n, com_port: `COM${n}`, baud: 9600, version: 1 }; }
+function addPump() {
+  const n = Math.max(0, ...catalog.pumps.map((p) => p.id)) + 1;
+  catalog.pumps.push({ id: n, name: `Trụ ${n}`, note: null, enabled: true, version: 1, sensor: blankSensor(n), terminal: blankTerminal(n) });
+  renderPumps();
+}
+function sample3() {
+  if (catalog.pumps.length && !confirm('Catalog đã có trụ. Thêm 3 trụ mẫu nữa?')) return;
+  for (let i = 0; i < 3; i++) addPump();
+}
+function removePump(i) { if (confirm(`Xóa ${catalog.pumps[i].name} khỏi catalog?`)) { catalog.pumps.splice(i, 1); renderPumps(); } }
+function setPump(i, path, value) {
+  const [a, b] = path.split('.');
+  if (b) catalog.pumps[i][a][b] = value; else catalog.pumps[i][a] = value;
+}
+function renderPumps() {
+  $('pumps').innerHTML = catalog.pumps.map((p, i) => {
+    const s = p.sensor, t = p.terminal;
+    const inp = (label, path, val, extra = '') => `<label class="f">${label}<input value="${esc(val)}" ${extra} onchange="setPump(${i},'${path}',${extra.includes('number') ? 'Number(this.value)' : 'this.value'})"></label>`;
+    return `<div class="box">
+      <div class="row"><h2 class="grow">Trụ ${p.id} <span class="tag">version ${p.version}</span></h2>
+        <label><input type="checkbox" ${p.enabled ? 'checked' : ''} onchange="setPump(${i},'enabled',this.checked)"> bật</label>
+        <button class="b d" onclick="removePump(${i})">Xóa trụ</button></div>
+      <div class="grid">${inp('Tên trụ', 'name', p.name)}${inp('Ghi chú', 'note', p.note ?? '')}</div>
+      <h2 style="margin-top:10px">Bộ số Montech (RS-485)</h2>
+      ${s ? `<div class="grid">
+        ${inp('Serial bộ số', 'sensor.serial', s.serial, 'type=number')}
+        ${inp('Cổng COM', 'sensor.com_port', s.com_port, 'list=comList')}
+        ${inp('Baud', 'sensor.baud', s.baud, 'type=number')}</div>
+        <div class="row"><button class="b" onclick="readStatus(${i})">Đọc trạng thái</button><span id="ps${i}" class="mut"></span>
+        <button class="b d" onclick="catalog.pumps[${i}].sensor=null;renderPumps()">Bỏ bộ số</button></div>`
+        : `<button class="b" onclick="catalog.pumps[${i}].sensor=blankSensor(${p.id});renderPumps()">+ Thêm bộ số</button>`}
+      <h2 style="margin-top:10px">Máy chấm công Hikvision</h2>
+      ${t ? `<div class="grid">
+        ${inp('Mã máy', 'terminal.id', t.id)}
+        ${inp('Địa chỉ IP', 'terminal.host', t.host)}
+        ${inp('Cổng', 'terminal.port', t.port, 'type=number')}
+        ${inp('Tài khoản', 'terminal.username', t.username)}
+        ${inp('Mật khẩu', 'terminal.password', t.password, 'type=password')}
+        <label class="f">https<input type="checkbox" ${t.https ? 'checked' : ''} onchange="setPump(${i},'terminal.https',this.checked)"></label></div>
+        <div class="row"><button class="b" onclick="testTerminal(${i})">Thử kết nối</button>
+        <button class="b" onclick="beepTerminal(${i})">Phát tiếng bíp</button><span id="ts${i}" class="mut"></span>
+        <button class="b d" onclick="catalog.pumps[${i}].terminal=null;renderPumps()">Bỏ máy chấm công</button></div>`
+        : `<button class="b" onclick="catalog.pumps[${i}].terminal=blankTerminal(${p.id});renderPumps()">+ Thêm máy chấm công</button>`}
+    </div>`;
+  }).join('') || '<p class="mut">Chưa có trụ. Bấm “Thêm trụ” hoặc “Tạo mẫu 3 trụ”.</p>';
+}
+async function testTerminal(i) {
+  const el = $('ts' + i); el.textContent = 'đang thử…';
+  try { const d = await invoke('test_terminal', { terminal: catalog.pumps[i].terminal });
+    el.className = 'ok'; el.textContent = `OK: ${d.model || '?'} · ${d.device_name || ''} · firmware ${d.firmware || '?'} · serial ${d.serial_number || '?'}`;
+  } catch (e) { el.className = 'bad'; el.textContent = String(e); }
+}
+async function beepTerminal(i) {
+  const el = $('ts' + i); el.textContent = 'đang phát…';
+  try { await invoke('beep_terminal', { terminal: catalog.pumps[i].terminal }); el.className = 'ok'; el.textContent = 'đã phát (nghe loa máy)'; }
+  catch (e) { el.className = 'bad'; el.textContent = String(e); }
+}
+async function readStatus(i) {
+  const el = $('ps' + i); el.textContent = 'đang đọc…';
+  try { const r = await invoke('read_pump_status', { sensor: catalog.pumps[i].sensor });
+    el.className = 'ok'; el.textContent = `trạng thái ${r.state}, đã bơm ${r.dispensed_ml} ml, lần bơm số ${r.sale_seq}`;
+  } catch (e) { el.className = 'bad'; el.textContent = String(e); }
+}
+
+// ---------- tab Người & xe ----------
+const KIND = { driver: 'Tài xế', vehicle: 'Xe' };
+const STATUS = { active: 'Hoạt động', blocked: 'Bị cấm', inactive: 'Ngừng' };
+function renderPeopleList() {
+  const q = $('filter').value.trim().toLowerCase();
+  const rows = catalog.people.map((p, i) => [p, i]).filter(([p]) => !q || [p.code, p.name, p.plate].some((v) => (v || '').toLowerCase().includes(q)));
+  $('peopleCount').textContent = `${rows.length}/${catalog.people.length}`;
+  $('peopleList').innerHTML = rows.slice(0, 300).map(([p, i]) => `<div class="item ${i === selected ? 'on' : ''}" onclick="selectPerson(${i})">
+    <span><b>${esc(p.code)}</b> ${esc(p.name)} ${p.plate ? `<span class="mut">${esc(p.plate)}</span>` : ''}</span>
+    <span class="tag">${KIND[p.kind]} · ${STATUS[p.status]}</span></div>`).join('') + (rows.length > 300 ? '<div class="item mut">… còn nữa, hãy lọc để thu hẹp</div>' : '');
+}
+function selectPerson(i) { try { readPersonForm(); } catch (e) { return say(String(e), 'bad'); } selected = i; renderPeopleList(); renderPersonForm(); }
+async function addPerson(kind) {
+  try { readPersonForm(); } catch (e) { return say(String(e), 'bad'); }
+  const code = await invoke('next_code', { catalog, kind });
+  const id = Math.max(1000, ...catalog.people.map((p) => p.id)) + 1;
+  catalog.people.push({ id, kind, code, name: '', plate: null, status: 'active', valid_from: null, valid_to: null, allowed_here: true, version: 1, credentials: [] });
+  selected = catalog.people.length - 1; renderPeopleList(); renderPersonForm();
+}
+const toLocal = (sec) => { if (!sec) return ''; const d = new Date(sec * 1000); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const fromLocal = (s) => s ? Math.floor(new Date(s).getTime() / 1000) : null;
+const nextCredentialId = () => Math.max(0, ...catalog.people.flatMap((p) => p.credentials.map((c) => c.id))) + 1;
+
+function renderPersonForm() {
+  const p = catalog.people[selected];
+  if (!p) { $('personForm').innerHTML = '<p class="mut">Chọn một người hoặc xe bên trái, hoặc thêm mới.</p>'; return; }
+  const sel = (id, opts, cur) => `<select id="${id}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+  $('personForm').innerHTML = `
+    <div class="row"><h2 class="grow">${esc(p.code)} · ${esc(p.name) || '(chưa có tên)'} <span class="tag">id ${p.id} · version ${p.version}</span></h2>
+      <button class="b d" onclick="deletePerson()">Xóa khỏi catalog</button></div>
+    <div class="grid">
+      <label class="f">Loại ${sel('pf_kind', KIND, p.kind)}</label>
+      <label class="f">Mã (employeeNo trên máy)<input id="pf_code" value="${esc(p.code)}" maxlength="32"></label>
+      <label class="f">${p.kind === 'driver' ? 'Họ tên' : 'Mô tả xe'}<input id="pf_name" value="${esc(p.name)}"></label>
+      <label class="f">Biển số (chỉ xe)<input id="pf_plate" value="${esc(p.plate ?? '')}" ${p.kind === 'driver' ? 'disabled' : ''}></label>
+      <label class="f">Trạng thái ${sel('pf_status', STATUS, p.status)}</label>
+      <label class="f">Hiệu lực từ<input id="pf_from" type="datetime-local" value="${toLocal(p.valid_from)}"></label>
+      <label class="f">Hiệu lực đến<input id="pf_to" type="datetime-local" value="${toLocal(p.valid_to)}"></label>
+      <label class="f">Được phép đổ ở cửa hàng này (xe)<select id="pf_here" ${p.kind === 'driver' ? 'disabled' : ''}><option value="1" ${p.allowed_here !== false ? 'selected' : ''}>Được phép</option><option value="0" ${p.allowed_here === false ? 'selected' : ''}>Không được phép</option></select></label>
+    </div>
+    <p class="mut" style="font-size:12px">Bị cấm hoặc ngừng hoạt động: khi đẩy sẽ GỠ khỏi máy chấm công. Bỏ trống hiệu lực = không giới hạn. Xe “không được phép” vẫn có trong danh mục nhưng bị Edge Agent từ chối (NotAllowedHere).</p>
+    <h2 style="margin-top:12px">Thẻ, khuôn mặt, vân tay</h2>
+    <table><tr><th>Cách</th><th>Số thẻ / mã</th><th>Trạng thái</th><th>Ảnh mặt</th><th>version</th><th></th></tr>
+      ${p.credentials.map((c, j) => credRow(p, c, j)).join('')}</table>
+    <div class="row"><button class="b" onclick="addCred('card')">+ Thẻ</button>
+      ${p.kind === 'driver' ? `<button class="b" onclick="addCred('face')">+ Khuôn mặt</button><button class="b" onclick="addCred('fingerprint')">+ Vân tay</button>` : '<span class="mut">Xe chỉ có thẻ.</span>'}</div>
+    <h2 style="margin-top:12px">Đẩy xuống máy chấm công</h2>
+    <div class="row">${catalog.pumps.filter((x) => x.terminal).map((x) => `<label><input type="checkbox" class="pt" value="${x.id}" checked> ${esc(x.name)} (${esc(x.terminal.id)} · ${esc(x.terminal.host)})</label>`).join('') || '<span class="mut">Chưa có máy chấm công nào trong tab Trạm.</span>'}</div>
+    <div class="row"><button class="b p" onclick="push(false)">Đẩy người này xuống</button><button class="b d" onclick="push(true)">Gỡ khỏi máy</button>
+      <span class="mut">Đẩy dùng dữ liệu đang hiện (kể cả chưa lưu catalog). Nhớ Lưu catalog để edge-service đồng bộ theo.</span></div>
+    <div id="pushLog"></div>`;
+  p.credentials.forEach((c, j) => { if (c.method === 'face' && c.image) previewImage(j); });
+  renderPushLog();
+}
+function credRow(p, c, j) {
+  const method = { card: 'Thẻ', face: 'Mặt', fingerprint: 'Vân tay' }[c.method];
+  const number = c.method === 'card'
+    ? `<input value="${esc(c.external_id)}" onchange="setCred(${j},'external_id',this.value)">`
+    : `<span class="mut">${esc(p.code)}</span>`;
+  const image = c.method === 'face'
+    ? `<div class="row"><button class="b" onclick="pickImage(${j})">Chọn ảnh…</button><span class="mut" style="font-size:12px">${esc(c.image || 'chưa chọn')}</span></div><div id="img${j}"></div>`
+    : c.method === 'fingerprint' ? '<span class="warn">chưa đẩy được xuống máy</span>' : '';
+  return `<tr><td>${method}</td><td>${number}</td>
+    <td><select onchange="setCred(${j},'status',this.value)"><option value="active" ${c.status === 'active' ? 'selected' : ''}>Còn dùng</option><option value="revoked" ${c.status === 'revoked' ? 'selected' : ''}>Đã thu hồi</option></select></td>
+    <td>${image}</td><td class="mut">${c.version}</td><td><button class="b d" onclick="removeCred(${j})">Xóa</button></td></tr>`;
+}
+function setCred(j, key, value) { catalog.people[selected].credentials[j][key] = value; }
+function addCred(method) {
+  readPersonForm();
+  const p = catalog.people[selected];
+  if (method !== 'card' && p.credentials.some((c) => c.method === method && c.status === 'active')) return say(`Người này đã có ${method === 'face' ? 'khuôn mặt' : 'vân tay'} đang dùng. Thu hồi cái cũ trước.`, 'warn');
+  p.credentials.push({ id: nextCredentialId(), method, external_id: method === 'card' ? '' : p.code, status: 'active', image: null, version: 1 });
+  renderPersonForm();
+}
+function removeCred(j) { catalog.people[selected].credentials.splice(j, 1); readPersonForm(); renderPersonForm(); }
+async function pickImage(j) {
+  const path = await invoke('pick_file', { kind: 'image' });
+  if (!path) return;
+  readPersonForm(); catalog.people[selected].credentials[j].image = path; renderPersonForm();
+}
+async function previewImage(j) {
+  const box = $('img' + j); if (!box) return;
+  try { const r = await invoke('image_preview', { path: catalog.people[selected].credentials[j].image });
+    box.innerHTML = `<img class="face" src="${r.data_url}"><div class="mut" style="font-size:12px">${r.kilobytes} KB</div>${r.warnings.map((w) => `<div class="warn" style="font-size:12px">⚠ ${esc(w)}</div>`).join('')}`;
+  } catch (e) { box.innerHTML = `<div class="bad" style="font-size:12px">${esc(e)}</div>`; }
+}
+/** Đọc form vào catalog.people[selected]; ném lỗi (chuỗi) nếu nhập sai. */
+function readPersonForm() {
+  const p = catalog.people[selected];
+  if (!p || !$('pf_code')) return;
+  const code = $('pf_code').value.trim();
+  if (!/^[A-Za-z0-9]{1,32}$/.test(code)) throw `Mã “${code}” không hợp lệ: chỉ chữ và số, tối đa 32 ký tự (máy chấm công không nhận ký tự khác).`;
+  const kind = $('pf_kind').value;
+  if (kind === 'vehicle' && p.credentials.some((c) => c.method !== 'card')) throw 'Xe chỉ được có thẻ: hãy xóa mặt, vân tay trước khi đổi sang Xe.';
+  p.kind = kind; p.code = code; p.name = $('pf_name').value.trim();
+  p.plate = kind === 'vehicle' ? ($('pf_plate').value.trim() || null) : null;
+  p.status = $('pf_status').value; p.valid_from = fromLocal($('pf_from').value); p.valid_to = fromLocal($('pf_to').value);
+  p.allowed_here = kind === 'vehicle' ? $('pf_here').value === '1' : true;
+  for (const c of p.credentials) if (c.method !== 'card') c.external_id = code;
+}
+function deletePerson() {
+  const p = catalog.people[selected];
+  if (!confirm(`Xóa ${p.code} khỏi catalog? (Không tự gỡ khỏi máy chấm công: bấm “Gỡ khỏi máy” trước nếu cần.)`)) return;
+  catalog.people.splice(selected, 1); selected = null; renderPeopleList(); renderPersonForm();
+}
+function renderPushLog() {
+  $('pushLog').innerHTML = lastPushLog.length ? `<table><tr><th>Máy</th><th>Bước</th><th>Kết quả</th></tr>${lastPushLog.map((r) =>
+    `<tr><td>${esc(r.terminal)}</td><td>${esc(r.step)}</td><td class="${r.ok ? 'ok' : 'bad'}">${r.ok ? 'OK' : esc(r.error)}</td></tr>`).join('')}</table>` : '';
+}
+async function push(remove) {
+  try { readPersonForm(); } catch (e) { return say(String(e), 'bad'); }
+  const p = catalog.people[selected];
+  const ids = [...document.querySelectorAll('.pt:checked')].map((x) => Number(x.value));
+  const terminals = catalog.pumps.filter((x) => ids.includes(x.id) && x.terminal).map((x) => x.terminal);
+  if (!terminals.length) return say('Chưa chọn máy chấm công nào.', 'warn');
+  if (!p.name) return say('Chưa nhập tên.', 'warn');
+  lastPushLog = [{ terminal: '…', step: remove ? 'đang gỡ' : 'đang đẩy', ok: true }]; renderPushLog();
+  try { lastPushLog = await invoke(remove ? 'remove_person' : 'push_person', { person: p, terminals }); }
+  catch (e) { lastPushLog = [{ terminal: '-', step: 'lệnh', ok: false, error: String(e) }]; }
+  renderPushLog();
+}
+
+// ---------- tab Dữ liệu ----------
+async function pickDb() { await autoFind(true); }
+/** Tự tìm catalog, edge.conf và DB trong thư mục dev/ của dự án; chỉ điền khi người dùng chưa nhập. */
+async function autoFind(force) {
+  try {
+    const d = await invoke('discover');
+    const put = (id, v) => { if (v && (force || !$(id).value)) $(id).value = v; };
+    put('catalogPath', d.catalog); put('edgePath', d.edge_conf); put('dbPath', d.db); put('dbPath2', d.db);
+    if (force) say(d.db ? `DB: ${d.db}` : 'Chưa thấy DB: hãy chạy edge-service một lần (cargo run -p edge-service -- dev\edge.conf).', d.db ? 'ok' : 'warn');
+  } catch (e) { say(String(e), 'bad'); }
+}
+function table(rows) {
+  if (!rows.length) return '<p class="mut">Trống.</p>';
+  const cols = Object.keys(rows[0]);
+  return `<div style="overflow:auto"><table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join('')}</tr>`).join('')}</table></div>`;
+}
+async function loadDb() {
+  const path = $('dbPath').value.trim(); if (!path) return say('Chưa có đường dẫn DB.', 'warn');
+  try { const d = await invoke('db_overview', { path }); lsSet('dbPath', path);
+    $('dbView').innerHTML = `<h2>Số lượng</h2>${table(d.counts)}<h2>Đồng bộ xuống máy chấm công (terminal_sync)</h2>${table(d.terminal_sync)}
+      <h2>Lỗi đồng bộ gần đây</h2>${table(d.terminal_sync_errors)}<h2>Phiên đổ gần đây</h2>${table(d.sessions)}
+      <h2>Giao dịch gần đây</h2>${table(d.sales)}<h2>Nhật ký xác thực gần đây</h2>${table(d.auth_log)}`;
+    say('');
+  } catch (e) { say(String(e), 'bad'); }
+}
+
+// ---------- Dashboard ----------
+const dbFile = () => ($('dbPath2').value || $('dbPath').value).trim();
+let autoTimer = null;
+function toggleAuto() {
+  clearInterval(autoTimer);
+  if ($('autoRefresh').checked) autoTimer = setInterval(() => { if ($('tab-dashboard').classList.contains('on')) loadDashboard(true); }, 3000);
+}
+const fmtTime = (ms) => ms ? new Date(ms).toLocaleString('vi-VN') : '';
+const fmtMl = (ml) => ml == null ? '' : (ml / 1000).toFixed(2) + ' lít';
+const STATE_CLASS = { pumping: 'warn', ready: 'ok', completed: 'ok', paired: 'warn', unlocking: 'warn', enable_failed: 'bad', aborted: 'bad', timed_out: 'bad', cancelled: 'mut' };
+const stateTag = (s) => s ? `<span class="tag ${STATE_CLASS[s] || ''}">${esc(s)}</span>` : '<span class="mut">chưa có</span>';
+
+async function loadDashboard(quiet) {
+  const path = dbFile(); if (!path) return;
+  try {
+    const d = await invoke('dashboard', { path });
+    lsSet('dbPath', path); $('dbPath2').value = path; $('dbPath').value = path;
+    const stat = (label, value) => `<div class="box" style="min-width:170px;margin:0"><div class="mut" style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:600">${label}</div><div style="font-size:24px;font-weight:700;margin-top:2px">${value}</div></div>`;
+    const syncCount = (st) => d.terminal_sync.filter((r) => r.state === st).reduce((a, r) => a + r['số'], 0);
+    const outCount = (st) => (d.outbox.find((r) => r.status === st) || {})['số'] || 0;
+    $('dashView').innerHTML = `
+      <div class="row">${stat('Giao dịch hôm nay', d.today.sales)}${stat('Tổng lượng hôm nay', fmtMl(d.today.ml))}${stat('Phiên đang chạy', d.active_sessions.length)}
+        ${stat('Đồng bộ máy: chờ / lỗi / chết', `${syncCount('pending')} / ${syncCount('failed')} / ${syncCount('dead')}`)}${stat('Outbox: chờ / chết', `${outCount('pending')} / ${outCount('dead')}`)}</div>
+      <h2>Các trụ</h2>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${d.pumps.map((p) => `<div class="box">
+        <div class="row"><b class="grow">${esc(p.name)}</b>${p.enabled ? '' : '<span class="tag bad">tắt</span>'}${stateTag(p.last_state)}</div>
+        <div class="mut" style="font-size:12px">${esc(p.com_port || 'chưa có bộ số')} · serial ${esc(p.sensor_serial ?? '-')} · máy ${esc(p.terminal_id || '-')} ${esc(p.terminal_host || '')}</div>
+        <div style="margin-top:6px">Hôm nay: <b>${p.sales_today}</b> lượt · <b>${fmtMl(p.ml_today)}</b></div>
+        <div class="mut" style="font-size:12px">${p.last_session_id ? `phiên #${p.last_session_id} lúc ${fmtTime(p.last_state_at)}` : ''}</div>
+        ${p.last_session_id ? `<button class="b" onclick="openSession(${p.last_session_id})">Xem phiên mới nhất</button>` : ''}</div>`).join('') || '<p class="mut">Chưa có trụ trong DB (edge-service chưa đồng bộ danh mục).</p>'}</div>
+      <h2>Phiên đang chạy</h2>${table(d.active_sessions.map((r) => ({ 'phiên': r.id, 'trụ': r.pump_name, 'trạng thái': r.state, 'tài xế': r.driver, 'xe': r.vehicle, 'biển số': r.plate, 'ghép lúc': fmtTime(r.paired_at) })))}
+      <h2>Phiên hôm nay theo trạng thái</h2>${table(d.sessions_today_by_state)}
+      <h2>Đồng bộ xuống máy chấm công</h2>${table(d.terminal_sync)}
+      <h2>Quẹt bị từ chối gần đây</h2>${table(d.recent_rejects.map((r) => ({ ...r, at_ms: fmtTime(r.at_ms) })))}`;
+    if (!quiet) say('');
+  } catch (e) { $('dashView').innerHTML = `<div class="box bad">${esc(e)}</div>`; }
+}
+function openSession(id) { document.querySelector('nav button[data-tab=sessions]').click(); showSession(id); }
+
+// ---------- Phiên đổ ----------
+async function loadSessions() {
+  const path = dbFile(); if (!path) return;
+  try {
+    const pumpSel = $('sPump');
+    if (pumpSel.options.length === 1) { const d = await invoke('dashboard', { path }); d.pumps.forEach((p) => pumpSel.add(new Option(p.name, p.id))); }
+    const rows = await invoke('session_list', { path, pumpId: pumpSel.value ? Number(pumpSel.value) : null, state: $('sState').value || null, limit: 200 });
+    $('sessionList').innerHTML = rows.length ? `<table><tr><th>#</th><th>Trụ</th><th>Trạng thái</th><th>Tài xế</th><th>Xe</th><th>Lượng</th><th>Lúc</th></tr>${rows.map((r) =>
+      `<tr style="cursor:pointer" onclick="showSession(${r.id})"><td>${r.id}</td><td>${esc(r.pump_name)}</td><td>${stateTag(r.state)}</td><td>${esc(r.driver)}</td><td>${esc(r.vehicle)} <span class="mut">${esc(r.plate || '')}</span></td><td>${fmtMl(r.pumped_ml)}</td><td class="mut">${fmtTime(r.paired_at)}</td></tr>`).join('')}</table>`
+      : '<p class="mut" style="padding:10px">Chưa có phiên nào.</p>';
+  } catch (e) { $('sessionList').innerHTML = `<div class="box bad">${esc(e)}</div>`; }
+}
+async function showSession(id) {
+  try {
+    const d = await invoke('session_detail', { path: dbFile(), sessionId: id });
+    const s = d.session, sale = d.sale;
+    const kv = (k, v) => `<tr><td class="mut">${k}</td><td>${v ?? ''}</td></tr>`;
+    const dur = (a, b) => (a && b) ? ((b - a) / 1000).toFixed(1) + ' giây' : '';
+    $('sessionDetail').innerHTML = `
+      <h2>Phiên #${s.id} ${stateTag(s.state)}</h2>
+      <table>${kv('Trụ', `${esc(s.pump_name)} (id ${s.pump_id})`)}
+        ${kv('Tài xế', `${esc(s.driver_name)} <span class="mut">${esc(s.driver_code)}</span> · ${esc(s.driver_method)} ${esc(s.driver_credential)}`)}
+        ${kv('Xe', `${esc(s.vehicle_name)} <span class="mut">${esc(s.vehicle_code)}</span> · biển số ${esc(s.vehicle_plate || '-')} · ${esc(s.vehicle_method)} ${esc(s.vehicle_credential)}`)}
+        ${kv('Ghép cặp lúc', fmtTime(s.paired_at))}${kv('Mở khóa lúc', fmtTime(s.unlocked_at))}${kv('Đóng lúc', fmtTime(s.closed_at))}${kv('Tổng thời gian', dur(s.paired_at, s.closed_at))}</table>
+      <h2 style="margin-top:12px">Giao dịch</h2>
+      ${sale ? `<table>${kv('Lượng bơm', `<b>${fmtMl(sale.pumped_ml)}</b> (${sale.pumped_ml} ml)`)}${kv('Số lần bơm (bộ số)', sale.seq)}${kv('Serial bộ số', sale.sensor_serial)}
+        ${kv('Bắt đầu', fmtTime(sale.started_at))}${kv('Kết thúc', fmtTime(sale.finished_at))}${kv('Thời gian bơm', dur(sale.started_at, sale.finished_at))}
+        ${kv('Thành tiền (raw)', sale.cost_raw)}${kv('Đơn giá (raw)', sale.price_raw)}${kv('Tổng tích lũy (ml)', sale.total_ml)}${kv('Khung gốc', `<code>${esc(sale.raw_hex || '')}</code>`)}</table>`
+        : '<p class="mut">Chưa có giao dịch (phiên chưa bơm hoặc không bơm).</p>'}
+      <h2 style="margin-top:12px">Dòng thời gian trạng thái</h2>
+      ${table(d.events.map((e, i) => ({ 'lúc': fmtTime(e.at_ms), 'từ': e.from_state, 'đến': e.to_state, 'sau (giây)': i ? ((e.at_ms - d.events[i - 1].at_ms) / 1000).toFixed(1) : '' })))}
+      <h2 style="margin-top:12px">Nhật ký xác thực của phiên</h2>
+      ${table(d.auth_log.map((a) => ({ ...a, at_ms: fmtTime(a.at_ms) })))}`;
+  } catch (e) { $('sessionDetail').innerHTML = `<div class="box bad">${esc(e)}</div>`; }
+}
+
+// ---------- Cấu hình edge ----------
+async function pickEdge() { const p = await invoke('pick_file', { kind: 'conf' }); if (p) { $('edgePath').value = p; loadEdge(); } }
+async function loadEdge() {
+  const path = $('edgePath').value.trim(); if (!path) return say('Chưa có đường dẫn edge.conf.', 'warn');
+  try {
+    const rows = await invoke('read_edge_conf', { path }); lsSet('edgePath', path);
+    $('edgeForm').innerHTML = rows.map((r) => `<label class="f">${esc(r.key)} · ${esc(r.note)}<input data-key="${esc(r.key)}" value="${esc(r.value)}" ${r.key === 'token' ? 'type="password"' : ''}></label>`).join('');
+  } catch (e) { say(String(e), 'bad'); }
+}
+async function saveEdge() {
+  const path = $('edgePath').value.trim(); if (!path) return say('Chưa có đường dẫn edge.conf.', 'warn');
+  const pairs = [...document.querySelectorAll('#edgeForm input')].map((i) => [i.dataset.key, i.value]);
+  try { await invoke('write_edge_conf', { path, pairs }); lsSet('edgePath', path); say('Đã ghi edge.conf. Chạy: cargo run -p edge-service -- ' + path, 'ok'); } catch (e) { say(String(e), 'bad'); }
+}
+function useCurrentCatalog() { const el = document.querySelector('#edgeForm input[data-key=catalog_file]'); if (el) el.value = $('catalogPath').value.trim(); }
+
+// ---------- khởi động ----------
+$('edgePath').value = lsGet('edgePath'); $('dbPath2').value = lsGet('dbPath');
+$('catalogPath').value = lsGet('catalogPath'); $('dbPath').value = lsGet('dbPath');
+autoFind(false).then(() => { if ($('catalogPath').value) loadCatalog(); if ($('edgePath').value) loadEdge(); loadDashboard(true); });
+refreshPorts().catch(() => {});
+renderAll();
 </script>
 </body>
 </html>

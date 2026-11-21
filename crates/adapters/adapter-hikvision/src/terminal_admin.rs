@@ -39,7 +39,10 @@ pub trait ImageFetcher: Send + Sync {
     fn fetch(&self, source: &FaceSource) -> PortResult<Vec<u8>>;
 }
 
-/// Bản tải ảnh thật: `Bytes` dùng luôn; `Url` tải bằng HTTP GET (không xác thực).
+/// Bản tải ảnh thật:
+/// - `Bytes`: dùng luôn;
+/// - `Url` bắt đầu bằng `file:` (ví dụ `file:C:\\anh\\tuan.jpg` hoặc `file:///C:/anh/tuan.jpg`): đọc tệp trên đĩa (ảnh do công cụ dev chọn, không qua server);
+/// - `Url` khác: tải bằng HTTP GET (không xác thực).
 pub struct UreqImageFetcher;
 
 impl ImageFetcher for UreqImageFetcher {
@@ -47,6 +50,7 @@ impl ImageFetcher for UreqImageFetcher {
         use std::io::Read;
         match source {
             FaceSource::Bytes(bytes) => Ok(bytes.clone()),
+            FaceSource::Url(url) if url.starts_with("file:") => read_local_image(url),
             FaceSource::Url(url) => {
                 let response = ureq::get(url)
                     .timeout(std::time::Duration::from_secs(20))
@@ -66,6 +70,50 @@ impl ImageFetcher for UreqImageFetcher {
             }
         }
     }
+}
+
+/// Giới hạn kích thước ảnh đọc từ đĩa (cùng giới hạn với ảnh tải qua HTTP).
+const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Đường dẫn tệp trong một URL `file:` (chấp nhận `file:C:\\x.jpg`, `file:///C:/x.jpg` và `file:/home/x.jpg`).
+pub(crate) fn local_path(url: &str) -> std::path::PathBuf {
+    let rest = url.strip_prefix("file:").unwrap_or(url);
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
+    // `file:///C:/x` còn lại `/C:/x`: bỏ dấu gạch đầu khi sau nó là ổ đĩa kiểu Windows.
+    let bytes = rest.as_bytes();
+    let windows_drive = bytes.first() == Some(&b'/') && bytes.get(2) == Some(&b':');
+    std::path::PathBuf::from(if windows_drive {
+        rest.get(1..).unwrap_or(rest)
+    } else {
+        rest
+    })
+}
+
+fn read_local_image(url: &str) -> PortResult<Vec<u8>> {
+    use std::io::Read;
+    let path = local_path(url);
+    let file = std::fs::File::open(&path).map_err(|error| {
+        PortError::unavailable(format!("không mở được ảnh {}: {error}", path.display()))
+    })?;
+    let mut data = Vec::new();
+    file.take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|error| {
+            PortError::unavailable(format!("đọc ảnh {} lỗi: {error}", path.display()))
+        })?;
+    if u64::try_from(data.len()).unwrap_or(u64::MAX) > MAX_IMAGE_BYTES {
+        return Err(PortError::invalid_data(format!(
+            "ảnh {} lớn hơn 8 MB",
+            path.display()
+        )));
+    }
+    if data.is_empty() {
+        return Err(PortError::invalid_data(format!(
+            "ảnh {} rỗng",
+            path.display()
+        )));
+    }
+    Ok(data)
 }
 
 /// Quản trị nhiều máy chấm công: mỗi `TerminalId` một kết nối HTTP.
@@ -182,9 +230,9 @@ fn person_json(
     utc_offset_minutes: i32,
 ) -> Value {
     let limited = valid_from.is_some() || valid_to.is_some();
-    // Máy đòi cả hai đầu; thiếu đầu nào thì dùng biên rộng nhất máy cho phép (1970 đến 2037).
+    // Máy đòi cả hai đầu; thiếu đầu nào thì dùng biên rộng nhất máy cho phép (2000 đến 2037; máy từ chối mốc 1970, đã kiểm chứng trên DS-K1T342MFWX-E1).
     let begin = valid_from.map_or_else(
-        || "1970-01-01T00:00:00".to_string(),
+        || "2000-01-01T00:00:00".to_string(),
         |t| local_time(t, utc_offset_minutes),
     );
     let end = valid_to.map_or_else(
@@ -266,8 +314,20 @@ fn check_response(command: &TerminalCommand, response: &HttpResponse) -> PortRes
             )));
         }
         status => {
+            // Máy giải thích lý do trong thân phản hồi (`errorMsg`); đưa vào thông báo để khỏi phải đoán.
+            let reason = serde_json::from_slice::<Value>(&response.body)
+                .ok()
+                .and_then(|body| {
+                    let sub = body
+                        .get("subStatusCode")
+                        .and_then(Value::as_str)?
+                        .to_string();
+                    let msg = body.get("errorMsg").and_then(Value::as_str).unwrap_or("");
+                    Some(format!(" ({sub}: {msg})"))
+                })
+                .unwrap_or_default();
             return Err(PortError::rejected(format!(
-                "máy chấm công từ chối {command:?}: HTTP {status}"
+                "máy chấm công từ chối {command:?}: HTTP {status}{reason}"
             )));
         }
     }

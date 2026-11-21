@@ -253,3 +253,76 @@ fn identity_source_returns_none_when_nothing_arrives() {
     assert!(first.is_err(), "lỗi mở luồng được báo một lần");
     assert_eq!(second, None);
 }
+
+// ---- sự kiện cũ ------------------------------------------------------------------------------------
+
+/// JSON mặt khớp với giờ máy cho trước
+fn face_json_at(serial: u64, device_time: &str) -> String {
+    format!(
+        r#"{{"dateTime":"{device_time}","eventType":"AccessControllerEvent","AccessControllerEvent":{{"majorEventType":5,"subEventType":75,"serialNo":{serial},"employeeNoString":"DRV0001"}}}}"#
+    )
+}
+
+/// máy gửi dồn các lần quẹt cũ khi ta nối luồng: quẹt cũ hơn 15 giây bị bỏ, quẹt mới vẫn nhận
+#[test]
+fn replayed_old_swipes_are_dropped_and_fresh_ones_are_kept() {
+    // FixedClock = 2026-11-18T04:54:07Z = 11:54:07 giờ +07 = 12:54:07 giờ +08
+    let bytes = stream_of(&[
+        part(
+            "application/json",
+            face_json_at(1, "2026-11-18T12:41:10+08:00").as_bytes(),
+        ), // cũ 13 phút
+        part(
+            "application/json",
+            face_json_at(2, "2026-11-18T12:53:50+08:00").as_bytes(),
+        ), // cũ 17 giây
+        part(
+            "application/json",
+            face_json_at(3, "2026-11-18T12:53:55+08:00").as_bytes(),
+        ), // cũ 12 giây
+        part(
+            "application/json",
+            face_json_at(4, "2026-11-18T12:54:07+08:00").as_bytes(),
+        ), // vừa xong
+    ]);
+
+    let serials: Vec<_> = run(bytes).into_iter().map(|e| e.terminal_serial).collect();
+
+    assert_eq!(serials, vec![Some(3), Some(4)]);
+}
+
+/// múi giờ trên sự kiện được tính đúng: cùng một giờ ghi nhưng khác múi giờ thì cũ hay mới khác nhau
+#[test]
+fn the_time_zone_on_the_event_decides_whether_it_is_stale() {
+    let bytes = stream_of(&[
+        // 12:54:00 giờ +07 = 05:54:00Z, SAU thời điểm hiện tại (04:54:07Z): không cũ
+        part(
+            "application/json",
+            face_json_at(1, "2026-11-18T12:54:00+07:00").as_bytes(),
+        ),
+        // 11:53:00 giờ +07 = 04:53:00Z, cũ 67 giây
+        part(
+            "application/json",
+            face_json_at(2, "2026-11-18T11:53:00+07:00").as_bytes(),
+        ),
+    ]);
+
+    let serials: Vec<_> = run(bytes).into_iter().map(|e| e.terminal_serial).collect();
+
+    assert_eq!(serials, vec![Some(1)]);
+}
+
+/// không có giờ hoặc giờ không đọc được thì không kết luận là cũ (vẫn nhận)
+#[test]
+fn events_without_a_readable_time_are_not_treated_as_stale() {
+    let no_time = r#"{"eventType":"AccessControllerEvent","AccessControllerEvent":{"majorEventType":5,"subEventType":75,"serialNo":9,"employeeNoString":"DRV0001"}}"#;
+    let bytes = stream_of(&[
+        part("application/json", no_time.as_bytes()),
+        part(
+            "application/json",
+            face_json_at(10, "không-phải-giờ").as_bytes(),
+        ),
+    ]);
+
+    assert_eq!(run(bytes).len(), 2);
+}

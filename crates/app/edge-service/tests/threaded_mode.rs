@@ -56,5 +56,8 @@ fn a_full_fueling_cycle_works_with_a_thread_per_pump() {
     h.service.shutdown();
     assert!(h.service.running_pumps().is_empty());
     let state = h.sim(1).snapshot();
-    assert!(!state.allowed && !state.remote_on, "đã khóa");
+    assert!(
+        !state.allowed && state.remote_on,
+        "đã khóa, điều khiển từ xa vẫn bật"
+    );
 }

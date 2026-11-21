@@ -15,11 +15,11 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use station_core::{DurationMs, PortError, PortResult, TerminalId};
+use station_core::{DurationMs, PortError, PortResult, TerminalId, TimeMs};
 use station_ports::clock::Clock;
 use station_ports::identity_source::{IdentityEvent, IdentitySource};
 
-use crate::event_mapper::{Mapped, map_event};
+use crate::event_mapper::{Mapped, map_event, parse_device_time};
 use crate::http::StreamOpener;
 
 /// Một phần của luồng multipart.
@@ -180,6 +180,18 @@ impl Dedup {
     }
 }
 
+/// Tuổi tối đa của một sự kiện xác thực (theo giờ máy so với giờ ta). Cũ hơn thì là quẹt đã qua, không dùng để mở khóa.
+const MAX_EVENT_AGE_MS: i64 = 15_000;
+
+/// Sự kiện có giờ máy cũ hơn [`MAX_EVENT_AGE_MS`] so với `now`. Không có giờ hoặc không đọc được giờ thì không kết luận được là cũ.
+fn is_stale(device_time: Option<&str>, now: TimeMs) -> bool {
+    let Some(event_ms) = device_time.and_then(parse_device_time) else {
+        return false;
+    };
+    let now_ms = i64::try_from(now.0).unwrap_or(i64::MAX);
+    now_ms.saturating_sub(event_ms) > MAX_EVENT_AGE_MS
+}
+
 /// Đọc một luồng đến hết, phát từng sự kiện xác thực qua `emit`.
 ///
 /// Phần không phải JSON (ảnh, XML) và sự kiện không phải xác thực bị bỏ. Sự kiện hỏng (thiếu mã số) bị bỏ, không làm dừng luồng.
@@ -211,6 +223,10 @@ pub(crate) fn process_stream<R: Read>(
             if !dedup.first_time(serial) {
                 continue;
             }
+        }
+        // Máy gửi dồn các lần quẹt cũ chưa giao khi ta nối luồng. Quẹt cũ KHÔNG được mở khóa bộ số (không còn ai đứng đó): bỏ.
+        if is_stale(time.as_deref(), clock.now()) {
+            continue;
         }
         emit(IdentityEvent {
             terminal: terminal.clone(),

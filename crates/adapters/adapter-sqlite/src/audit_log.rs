@@ -92,5 +92,6 @@ const fn reason_text(reason: RejectReason) -> &'static str {
         RejectReason::NotYetValid => "NotYetValid",
         RejectReason::WrongKind => "WrongKind",
         RejectReason::DirectoryError => "DirectoryError",
+        RejectReason::NotAllowedHere => "NotAllowedHere",
     }
 }

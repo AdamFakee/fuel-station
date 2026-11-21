@@ -40,7 +40,7 @@ Nói chuyện ISAPI với máy chấm công Hikvision: nhận event, phát âm t
 | `pacing` | `PacedReader` đưa dữ liệu ra từng khung đúng mốc thời gian **tuyệt đối** (`n x 20 ms`, không trôi); `Ticker` giả trong test. |
 | `event_mapper` | Dịch event thô: 5/0x01 thẻ, 5/0x26 vân tay, 5/0x4B mặt khớp thành `Credential`; 5/0x09, 0x27, 0x4C, 0x31 là máy tự từ chối; còn lại bỏ qua. Thuần. |
 | `alert_stream` | `MultipartReader` (tách phần, chịu được thân nhị phân và thiếu `Content-Length`), `process_stream` (lọc, dịch, loại trùng theo `serialNo`), `HikvisionIdentitySource` (luồng nền tự nối lại, cài `IdentitySource`). |
-| `terminal_admin` | `HikvisionTerminalAdmin` cài `TerminalAdmin`: dựng yêu cầu ISAPI cho từng lệnh (xem bảng dưới), tải ảnh mặt qua `ImageFetcher`. |
+| `terminal_admin` | `HikvisionTerminalAdmin` cài `TerminalAdmin`: dựng yêu cầu ISAPI cho từng lệnh (xem bảng dưới), tải ảnh mặt qua `ImageFetcher`. `UreqImageFetcher` đọc ảnh từ URL `http(s):` hoặc từ **tệp cục bộ** (`file:C:\anh.jpg`, `file:///C:/anh.jpg`, `file:/home/anh.jpg`; tối đa 8 MB, rỗng là `InvalidData`, thiếu là `Unavailable`): dùng cho catalog dev. |
 | `announcer` | `HikvisionAnnouncer` cài `Announcer`: `open`, gửi âm thanh đúng nhịp, `close` (luôn đóng kênh). `PromptAudio` cấp âm thanh; `BeepAudio` bíp theo kiểu thông báo. |
 | `g711` | PCM 16 bit sang µ-law, sinh tiếng bíp và khoảng lặng. |
 
@@ -59,7 +59,7 @@ Phát âm thanh (kênh 1): `PUT .../TwoWayAudio/channels/1/open`, rồi `PUT ...
 
 Định dạng JSON lấy từ `docs/isapi/` (Person-Based Access Control: `JSON_UserInfo`, `JSON_CardInfo`, `JSON_UserInfoDelCond`, `JSON_CardInfoDelCond`, `JSON_DelFaceRecord`).
 
-## Test (47 test đạt, 2 cần thiết bị thật)
+## Test (49 test đạt, 2 cần thiết bị thật)
 
 Chia theo phần, mỗi phần một file trong `src/tests/`:
 
@@ -72,6 +72,12 @@ Chia theo phần, mỗi phần một file trong `src/tests/`:
 - `pacing.rs` (4): mốc `0, 20, 40 ms`, đủ dữ liệu theo thứ tự, bộ đệm nhỏ không mất byte.
 
 Cần máy thật (`#[ignore = "hardware"]`, chạy bằng `cargo test -- --ignored`): `hardware_alert_stream_receives_event_when_face_scanned`, `hardware_two_way_audio_plays_beep`.
+
+## Bài học từ máy thật (DS-K1T342MFWX-E1, 20/11/2026)
+- **`UserInfo/SetUp`:** máy từ chối `Valid.beginTime` năm 1970 (HTTP 400 `badJsonContent`); mốc mặc định phải từ 2000. Thông báo lỗi giờ kèm `subStatusCode` và `errorMsg` của máy.
+- **TwoWayAudio:** `open` trả `sessionId`, và `audioData` cùng `close` phải kèm `?sessionId=`. `audioData` là kết nối giữ liên tục, máy có thể không trả lời nên hết hạn chờ sau khi gửi đủ thời lượng không phải lỗi.
+- **Máy gửi dồn sự kiện cũ:** khi nối `alertStream`, máy gửi lại các lần quẹt chưa giao (đã gặp: quẹt từ 15 phút trước làm mở khóa bộ số). Sự kiện có giờ máy cũ hơn 15 giây so với giờ nhận bị bỏ (`MAX_EVENT_AGE_MS`). Giờ máy có kèm múi giờ nên so được tuyệt đối; sự kiện không có giờ thì vẫn nhận.
+- **Nhịp phát:** để `ureq` gửi chunked thì bộ mã hóa gom khoảng 8 KB rồi gửi một cục (máy giả đo được 16000 byte đến cùng lúc), nên khai báo `Content-Length` để từng khung 160 byte đi đúng mỗi 20 ms. Mạch loa cần đệm khoảng lặng 0,8 giây đầu đoạn (`LEAD_IN_MS`).
 
 ## Chưa làm hoặc chưa kiểm chứng
 

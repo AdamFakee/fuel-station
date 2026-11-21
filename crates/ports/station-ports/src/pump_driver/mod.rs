@@ -11,10 +11,8 @@ use station_core::{Ml, PortResult};
 /// Lệnh gửi xuống bộ số.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriverCommand {
-    /// Bật điều khiển từ xa (khóa bàn phím trụ).
+    /// Bật điều khiển từ xa (khóa bàn phím trụ). Gửi một lần khi nối bộ số. **Không có lệnh tắt**: hệ thống không có chế độ thủ công.
     RemoteOn,
-    /// Tắt điều khiển từ xa (trụ chạy thủ công).
-    RemoteOff,
     /// Cho phép bơm (mở van).
     AllowOn,
     /// Không cho bơm (đóng van, kết thúc lần bơm).

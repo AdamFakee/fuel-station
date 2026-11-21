@@ -337,12 +337,12 @@ fn apply_party(
         return Ok(ChangeOutcome::Skipped);
     }
     tx.execute(
-        "INSERT INTO party (id, code, kind, name, plate, status, valid_from, valid_to, created_at, updated_at, cloud_id, version)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)
+        "INSERT INTO party (id, code, kind, name, plate, status, valid_from, valid_to, allowed_here, created_at, updated_at, cloud_id, version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?12, ?9, ?9, ?10, ?11)
          ON CONFLICT (id) DO UPDATE SET
              code = excluded.code, kind = excluded.kind, name = excluded.name, plate = excluded.plate,
              status = excluded.status, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
-             updated_at = excluded.updated_at, cloud_id = excluded.cloud_id, version = excluded.version",
+             allowed_here = excluded.allowed_here, updated_at = excluded.updated_at, cloud_id = excluded.cloud_id, version = excluded.version",
         params![
             person.id.0,
             person.code,
@@ -355,6 +355,7 @@ fn apply_party(
             now_s,
             record.cloud_id,
             version,
+            person.allowed_here,
         ],
     )?;
     mark_sync_pending(tx, "party", person.id.0, version, now_ms)?;
@@ -478,16 +479,16 @@ fn apply_sensor(
     let version = db_version(record.version);
     if is_stale(
         tx,
-        "SELECT version FROM sensor WHERE serial = ?1",
-        params![record.serial.0],
+        "SELECT version FROM sensor WHERE pump_id = ?1",
+        params![record.pump_id.0],
         version,
     )? {
         return Ok(ChangeOutcome::Skipped);
     }
     tx.execute(
         "INSERT INTO sensor (serial, pump_id, com_port, baud, cloud_id, version, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (serial) DO UPDATE SET
-             pump_id = excluded.pump_id, com_port = excluded.com_port, baud = excluded.baud,
+         ON CONFLICT (pump_id) DO UPDATE SET
+             serial = excluded.serial, com_port = excluded.com_port, baud = excluded.baud,
              cloud_id = excluded.cloud_id, version = excluded.version, updated_at = excluded.updated_at",
         params![record.serial.0, record.pump_id.0, record.com_port, record.baud, record.cloud_id, version, now_s],
     )?;
@@ -556,8 +557,8 @@ fn apply_terminal(
 fn apply_removed(tx: &Transaction<'_>, removed: &Removed) -> rusqlite::Result<ChangeOutcome> {
     let deleted = match removed {
         Removed::Terminal(id) => remove_terminal(tx, id.as_str())?,
-        Removed::Sensor(serial) => {
-            tx.execute("DELETE FROM sensor WHERE serial = ?1", params![serial.0])?
+        Removed::Sensor(pump) => {
+            tx.execute("DELETE FROM sensor WHERE pump_id = ?1", params![pump.0])?
         }
         Removed::Pump(id) => {
             // Gỡ trụ thì gỡ luôn cảm biến và máy chấm công của nó.
@@ -629,7 +630,7 @@ fn load_pumps(connection: &Connection) -> rusqlite::Result<Vec<PumpRecord>> {
 
 fn load_sensors(connection: &Connection) -> rusqlite::Result<Vec<SensorRecord>> {
     let mut statement = connection.prepare_cached(
-        "SELECT serial, pump_id, com_port, baud, cloud_id, version FROM sensor ORDER BY serial",
+        "SELECT serial, pump_id, com_port, baud, cloud_id, version FROM sensor ORDER BY pump_id",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(SensorRecord {

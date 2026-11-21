@@ -106,7 +106,7 @@ hiện có không cho biết `0x02 OFF` có chặn lâu dài hay không, nên kh
 
 Những điểm `edge-service` còn thiếu so với phần mềm test của hãng (khớp phản hồi theo serial/cmd/epoch, phát
 hiện echo USB-RS485, kiểm tra trạng thái còn mới trước khi điều khiển, thứ tự `0x02` rồi `0x03`, giới hạn
-lít, khoá duy nhất `(serial, số thứ tự)`) được liệt kê ở `docs/06-montech-test-tool.md`, mục 6.
+lít, khoá duy nhất `(trụ, số thứ tự)`) được liệt kê ở `docs/06-montech-test-tool.md`, mục 6.
 
 Khi biết hành vi thật, sửa bộ giả lập trước rồi mới sửa FSM, và cập nhật test.
 
@@ -135,7 +135,7 @@ cài đặt trở lên (thật và giả để test) hoặc thiết bị có th�
 **Nhận diện và hợp lệ là hai việc riêng.** Máy chấm công chỉ báo *cách xác thực và mã số* (`Credential`), không
 báo vai trò. `Directory` (port, đọc dữ liệu cục bộ) trả `Person { kind: Driver | Vehicle, ... }`, đó là nơi
 duy nhất quyết định tài xế hay xe. `access-policy` (hàm thuần) nhận `Person` rồi trả `Accept` hoặc
-`Reject(lý do)` (`Unknown`, `WrongKind`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`). Lượng xăng không
+`Reject(lý do)` (`Unknown`, `WrongKind`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`, `NotAllowedHere`). Lượng xăng không
 giới hạn nên không có luật hạn mức. Không đọc được dữ liệu thì từ chối. Thiết kế dữ liệu, outbox và auth log: `docs/07-local-data.md`.
 
 Trình tự: `Credential` → `Directory.resolve` → `access-policy.check` → `pairing-fsm` → `Authorize`.

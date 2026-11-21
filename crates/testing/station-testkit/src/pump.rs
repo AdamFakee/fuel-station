@@ -102,10 +102,6 @@ impl PumpDriver for SimPump {
                     pump.remote_on = true;
                     Ok(DriverReply::Ack(command))
                 }
-                DriverCommand::RemoteOff => {
-                    pump.remote_on = false;
-                    Ok(DriverReply::Ack(command))
-                }
                 DriverCommand::AllowOn => {
                     if !pump.remote_on {
                         return Err(PortError::rejected("AllowOn khi chưa bật điều khiển từ xa"));

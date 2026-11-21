@@ -34,6 +34,7 @@ debug = []
 [dev-dependencies]
 station-testkit.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true
 
 [[bin]]
 name = "edge-service"

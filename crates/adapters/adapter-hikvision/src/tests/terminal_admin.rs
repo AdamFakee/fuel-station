@@ -89,6 +89,11 @@ fn a_person_without_validity_limits_is_permanent() {
         json_body(&http, 0)["UserInfo"]["Valid"]["enable"],
         json!(false)
     );
+    // Máy thật từ chối mốc bắt đầu 1970 (HTTP 400 badJsonContent); mốc mặc định phải từ năm 2000.
+    assert_eq!(
+        json_body(&http, 0)["UserInfo"]["Valid"]["beginTime"],
+        json!("2000-01-01T00:00:00")
+    );
 }
 
 /// thẻ: PUT CardInfo/SetUp gắn với mã nhân viên
@@ -319,4 +324,58 @@ fn local_time_formats_with_timezone_offset() {
         local_time(TimeMs(1_798_747_200_000), 420),
         "2027-01-01T03:00:00"
     );
+}
+
+// ---- ảnh mặt từ tệp trên đĩa (công cụ dev) ----------------------------------------------------------
+
+/// URL `file:` được đổi đúng sang đường dẫn: kiểu Windows và kiểu Unix
+#[test]
+fn file_urls_map_to_local_paths() {
+    use crate::terminal_admin::local_path;
+    use std::path::PathBuf;
+
+    assert_eq!(
+        local_path("file:C:\\anh\\tuan.jpg"),
+        PathBuf::from("C:\\anh\\tuan.jpg")
+    );
+    assert_eq!(
+        local_path("file:///C:/anh/tuan.jpg"),
+        PathBuf::from("C:/anh/tuan.jpg")
+    );
+    assert_eq!(
+        local_path("file:/home/anh/tuan.jpg"),
+        PathBuf::from("/home/anh/tuan.jpg")
+    );
+}
+
+/// đọc ảnh từ tệp; tệp không có hoặc rỗng thì báo lỗi rõ ràng
+#[test]
+fn local_images_are_read_from_disk_and_bad_files_are_reported() {
+    use crate::UreqImageFetcher;
+
+    let dir = std::env::temp_dir().join(format!("hik-img-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let good = dir.join("tuan.jpg");
+    let empty = dir.join("rong.jpg");
+    std::fs::write(&good, [0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9]).expect("ghi");
+    std::fs::write(&empty, []).expect("ghi");
+    let fetcher = UreqImageFetcher;
+
+    let data = fetcher
+        .fetch(&FaceSource::Url(format!("file:{}", good.display())))
+        .expect("đọc được");
+    let missing = fetcher
+        .fetch(&FaceSource::Url(format!(
+            "file:{}",
+            dir.join("khong-co.jpg").display()
+        )))
+        .expect_err("không có tệp");
+    let blank = fetcher
+        .fetch(&FaceSource::Url(format!("file:{}", empty.display())))
+        .expect_err("tệp rỗng");
+
+    assert_eq!(data, vec![0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9]);
+    assert_eq!(missing.kind(), ErrorKind::Unavailable);
+    assert_eq!(blank.kind(), ErrorKind::InvalidData);
+    let _ = std::fs::remove_dir_all(&dir);
 }

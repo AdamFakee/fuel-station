@@ -106,3 +106,52 @@ fn employee_no(event: &Value, what: &str) -> PortResult<String> {
         .map(|number| number.to_string())
         .ok_or_else(|| PortError::invalid_data(format!("sự kiện {what} thiếu employeeNoString")))
 }
+
+/// Giờ ghi trên sự kiện của máy (`2026-11-20T16:41:10+08:00`) đổi sang mili giây Unix. `None` nếu không đúng dạng.
+///
+/// Giờ có kèm múi giờ nên so được tuyệt đối với đồng hồ của ta, miễn là đồng hồ của máy chạy đúng.
+pub(crate) fn parse_device_time(text: &str) -> Option<i64> {
+    let (date, rest) = text.split_once('T')?;
+    let mut date_parts = date.split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: i64 = date_parts.next()?.parse().ok()?;
+    let day: i64 = date_parts.next()?.parse().ok()?;
+
+    // Tách phần giờ và múi giờ (`Z`, `+08:00`, `-05:00`).
+    let (clock, offset_minutes) = if let Some(clock) = rest.strip_suffix('Z') {
+        (clock, 0)
+    } else {
+        let sign_at = rest.rfind(['+', '-'])?;
+        let (clock, zone) = rest.split_at(sign_at);
+        let sign = if zone.starts_with('-') { -1 } else { 1 };
+        let (hours, minutes) = zone[1..].split_once(':')?;
+        (
+            clock,
+            sign * (hours.parse::<i64>().ok()? * 60 + minutes.parse::<i64>().ok()?),
+        )
+    };
+    let mut clock_parts = clock.split(':');
+    let hour: i64 = clock_parts.next()?.parse().ok()?;
+    let minute: i64 = clock_parts.next()?.parse().ok()?;
+    let second: i64 = clock_parts.next()?.split('.').next()?.parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+
+    // Số ngày từ 1970-01-01 (thuật toán của Howard Hinnant).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let month_index = (month + 9) % 12;
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+
+    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second - offset_minutes * 60;
+    Some(seconds * 1_000)
+}

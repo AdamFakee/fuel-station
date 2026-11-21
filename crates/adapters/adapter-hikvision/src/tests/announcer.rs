@@ -59,9 +59,9 @@ fn audio_is_sent_as_160_byte_frames_every_20_ms() {
         panic!("phải gửi theo nhịp");
     };
     assert_eq!((chunk, interval.0), (160, 20));
-    assert_eq!(data.len(), 2_400, "300 ms ở 8 kHz");
+    assert_eq!(data.len(), 16_000, "800 ms đệm + 1200 ms bíp ở 8 kHz");
     assert!(
-        request.timeout.0 >= 300 + 10_000,
+        request.timeout.0 >= 2_000 + 3_000,
         "thời gian chờ phải bao phủ đoạn phát"
     );
 }
@@ -150,4 +150,53 @@ fn every_prompt_has_its_own_non_empty_beep_pattern() {
             assert_ne!(a, b, "hai thông báo khác nhau không được trùng âm");
         }
     }
+}
+
+/// âm thanh rỗng
+struct EmptyAudio;
+
+impl PromptAudio for EmptyAudio {
+    fn audio(&self, _prompt: Prompt) -> Option<Vec<u8>> {
+        Some(Vec::new())
+    }
+}
+
+/// `audioData` là kết nối giữ liên tục: máy không trả lời sau khi gửi đủ thời lượng thì vẫn coi là đã phát (và vẫn đóng kênh)
+#[test]
+fn no_reply_after_the_whole_audio_was_sent_counts_as_played() {
+    let http = Arc::new(FakeHttp::default());
+    http.queue_status(200, "{}"); // open
+    http.queue(Err(unavailable())); // audioData: máy không trả lời
+    http.queue_status(200, "{}"); // close
+
+    announcer_with(&http, Arc::new(EmptyAudio))
+        .announce(PumpId(1), Prompt::Ready)
+        .expect("coi như đã phát");
+
+    assert_eq!(paths(&http), vec![OPEN, AUDIO, CLOSE]);
+}
+
+/// máy trả `sessionId` khi mở kênh thì `audioData` và `close` phải kèm `?sessionId=` (đúng như máy thật yêu cầu)
+#[test]
+fn the_session_id_from_open_is_sent_with_audio_and_close() {
+    let http = Arc::new(FakeHttp::default());
+    http.queue_status(
+        200,
+        r#"<?xml version="1.0"?><TwoWayAudioSession version="2.0"><sessionId>abc123XYZ</sessionId></TwoWayAudioSession>"#,
+    );
+    http.queue_status(200, "");
+    http.queue_status(200, "");
+
+    announcer(&http)
+        .announce(PumpId(1), Prompt::Ready)
+        .expect("không lỗi");
+
+    assert_eq!(
+        paths(&http),
+        vec![
+            OPEN.to_string(),
+            format!("{AUDIO}?sessionId=abc123XYZ"),
+            format!("{CLOSE}?sessionId=abc123XYZ"),
+        ]
+    );
 }

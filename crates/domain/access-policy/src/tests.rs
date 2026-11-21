@@ -23,6 +23,7 @@ fn active_driver() -> Resolved {
             status: PartyStatus::Active,
             valid_from: None,
             valid_to: None,
+            allowed_here: true,
         },
         credential_id: CredentialId(70),
         method: Method::Face,
@@ -110,6 +111,31 @@ fn rejects_on_directory_error_fail_closed() {
     let verdict = check(Lookup::Failed, TimeMs(1_000));
 
     assert_eq!(verdict, Verdict::Reject(RejectReason::DirectoryError));
+}
+
+// ---- phạm vi cửa hàng ----------------------------------------------------------------------------
+
+/// xe không được phép đổ ở cửa hàng này
+#[test]
+fn rejects_vehicle_not_allowed_here() {
+    let mut resolved = active_driver();
+    resolved.person.allowed_here = false;
+
+    let verdict = check(Lookup::Found(resolved), TimeMs(1_000));
+
+    assert_eq!(verdict, Verdict::Reject(RejectReason::NotAllowedHere));
+}
+
+/// vừa hết hạn vừa sai cửa hàng: báo lý do hết hạn trước
+#[test]
+fn expiry_is_reported_before_scope() {
+    let mut resolved = active_driver();
+    resolved.person.allowed_here = false;
+    resolved.person.valid_to = Some(TimeMs(500));
+
+    let verdict = check(Lookup::Found(resolved), TimeMs(1_000));
+
+    assert_eq!(verdict, Verdict::Reject(RejectReason::Expired));
 }
 
 // ---- trạng thái người và credential ------------------------------------------------------------

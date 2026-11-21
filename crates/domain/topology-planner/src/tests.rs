@@ -89,20 +89,13 @@ fn rejects_pump_without_sensor_or_terminal() {
     );
 }
 
-/// trùng serial cảm biến
+/// hai trụ cùng serial nhưng khác cổng COM là hợp lệ (cảm biến nhận diện theo cổng COM + serial)
 #[test]
-fn rejects_duplicate_sensor_serial() {
+fn accepts_same_serial_on_different_com_ports() {
     let mut pumps = three_pumps();
-    pumps[2].sensor = Some(sensor(1001, "COM3")); // trùng serial của trụ 1
+    pumps[2].sensor = Some(sensor(1001, "COM3")); // cùng serial của trụ 1 nhưng cổng riêng
 
-    assert_eq!(
-        errors_of(&pumps),
-        vec![ConfigError::DuplicateSensorSerial {
-            serial: SensorSerial(1001),
-            first: PumpId(1),
-            second: PumpId(3),
-        }]
-    );
+    assert_eq!(validate(&pumps), Ok(()));
 }
 
 /// hai trụ dùng chung một máy chấm công

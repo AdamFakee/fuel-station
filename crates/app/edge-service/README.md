@@ -64,7 +64,7 @@ Mỗi trụ: PumpWorker = IdentitySource + PumpController  (một thread, hoặc
 | `real_devices` | `DeviceFactory` thật: `SerialTransport` + `MontechPumpDriver`, `UreqHttp` + các adapter Hikvision. |
 | `mapping` | Đổi qua lại kiểu của FSM, của port và của `topology-planner`. |
 | `system_clock` | `SystemClock`: nơi duy nhất chạm đồng hồ thật. |
-| `main` | Điểm vào: không có logic. Nguồn danh mục và cloud đang là **bản giả** (server chưa có). |
+| `main` | Điểm vào: không có logic. Nguồn danh mục là `FileMasterData` nếu cấu hình có `catalog_file`, không thì bản giả; cloud là bản giả (server chưa có). |
 
 ## Các quy tắc an toàn đã cài
 
@@ -77,7 +77,7 @@ Mỗi trụ: PumpWorker = IdentitySource + PumpController  (một thread, hoặc
 - **Không dừng trụ đang bơm:** thay đổi cấu hình chỉ áp khi trụ đã khóa (`topology-planner` quyết, `Supervisor` thực thi).
 - **Cô lập:** mỗi trụ một thread; một trụ không dựng được (cổng COM lỗi) không cản trụ khác, vòng sau tự thử lại; cấu hình server sai thì từ chối cả bản và giữ nguyên các trụ đang chạy.
 
-## Test (45 test đạt)
+## Test (47 test đạt)
 
 Mỗi luồng trong `docs/architecture.html` một file trong `tests/`, chạy `EdgeService` thật với **SQLite thật** (tệp tạm) và thiết bị giả; bộ dựng chung ở `tests/common/harness.rs`
 (đồng hồ tua tay, chế độ inline nên mỗi test xác định).
@@ -95,7 +95,8 @@ Mỗi luồng trong `docs/architecture.html` một file trong `tests/`, chạy `
 - [x] `safety` (5): trạng thái bộ số cũ thì không mở; mất bộ số khi đang bơm thì `aborted`; đúng từng mililít; hai lần bơm liên tiếp tách riêng
 - [x] `outbox_relay` (3): lỗi tạm thời lùi lịch rồi gửi được; bị từ chối thì `dead`; cloud hỏng không ảnh hưởng việc bơm
 - [x] `threaded_mode` (1): trọn một lần đổ xăng với mỗi trụ một thread thật
-- [x] `config` (6): cấu hình tối thiểu, tùy chọn, không cho cấu hình phần cứng cục bộ, lỗi, token không lọt ra `Debug`
+- [x] `catalog_file` (1): tệp catalog làm nguồn danh mục: dựng trụ, đẩy người xuống máy, quẹt thẻ mở khóa; sửa tệp thì 61 giây sau người mới được đẩy
+- [x] `config` (7): cấu hình tối thiểu, tùy chọn, không cho cấu hình phần cứng cục bộ, lỗi, token không lọt ra `Debug`
 
 ## Chạy
 
@@ -106,6 +107,10 @@ cargo run -p edge-service -- edge.conf
 `edge.conf` mẫu: xem đầu `src/config.rs`. Nguồn danh mục đang là dữ liệu giả của `adapter-cloud-http` (300 tài xế, 150 xe, 3 trụ), nên **bản chạy thật cần cổng COM `COM1` đến `COM3` và 3 máy chấm công
 ở `192.168.1.101` đến `103`** theo dữ liệu giả; sửa `mock_data.rs` cho khớp thiết bị thật khi thử.
 
+### Nguồn danh mục khi dev: `catalog_file`
+Thêm `catalog_file = D:\fuel-station\dev\catalog.json` vào `edge.conf` thì danh mục (trụ, bộ số, máy chấm công, tài xế, xe, thẻ, mặt) đọc từ tệp đó thay cho dữ liệu giả. Tệp do `tools/dev-console` soạn
+(định dạng ở `adapter-cloud-http/src/catalog.rs`); mỗi lần lưu tăng `revision` nên chu kỳ đồng bộ kế tiếp thấy ngay. Khi có server thật, bỏ khóa này.
+
 ## Chưa làm hoặc chưa kiểm chứng
 
 - **Chưa chạy trên thiết bị thật:** `RealDevices` chỉ ghép các adapter đã có (xem README của `adapter-montech-serial` và `adapter-hikvision`).
@@ -113,5 +118,5 @@ cargo run -p edge-service -- edge.conf
 - **Biển số xe chưa vào giao dịch** (`Person` không có `plate`; chỉ có ở `PartyRecord`).
 - **Chưa có `debug_bus`** (feature `debug`, kênh quan sát cho `tools/dev-console`).
 - **Chưa có API cho người vận hành** (`SyncNow`, gửi lại dòng `dead`...): `EdgeService::sync_now` đã có, chưa có đường gọi từ ngoài.
-- **Server thật:** `main` dùng `MockMasterData` và `MockCloudSink`; đổi hai dòng khi có server.
+- **Server thật:** `main` dùng `FileMasterData` (hoặc `MockMasterData`) và `MockCloudSink`; đổi khi có server.
 - **Lưu `cursor` và danh mục qua lần khởi động lại:** đã có (DB bền); khi khởi động lại, cấu hình trạm đã lưu được dùng ngay, kể cả khi chưa có mạng (xem `flow_9`: DB cũ dựng lại trụ).

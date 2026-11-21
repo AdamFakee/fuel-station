@@ -16,7 +16,7 @@ Luật hợp lệ: nhận kết quả tra cứu một người và quyết đị
 ## Output
 
 - `Verdict::Accept(IdentifiedParty)`: đúng kiểu mà `pairing-fsm` nhận ở `Event::Identified`, nên đưa thẳng vào được.
-- `Verdict::Reject(RejectReason)`: `Unknown`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`.
+- `Verdict::Reject(RejectReason)`: `Unknown`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`, `NotAllowedHere`.
 
 Hàm chính: `check(lookup, now) -> Verdict`.
 
@@ -40,12 +40,12 @@ Hàm chính: `check(lookup, now) -> Verdict`.
 | Không vi phạm luật nào | `Accept` |
 
 **Thứ tự ưu tiên** (khi vi phạm nhiều luật, lý do là của luật đầu tiên, an toàn trước):
-credential thu hồi, rồi người bị cấm hoặc ngừng, rồi `NotYetValid`, rồi `Expired`.
+credential thu hồi, rồi người bị cấm hoặc ngừng, rồi `NotYetValid`, rồi `Expired`, cuối cùng `NotAllowedHere` (xe có trong danh mục nhưng cloud đánh dấu `allowed_here = false`: không được đổ ở cửa hàng này).
 
 **Hiệu lực là khoảng nửa mở `[valid_from, valid_to)`**: đúng mốc `valid_from` đã hợp lệ, đúng mốc `valid_to` đã hết hạn
 (cùng quy ước với cửa sổ của `pairing-fsm`). `None` ở phía nào thì không giới hạn phía đó.
 
-Các luật là các hàm nhỏ tên rõ nghĩa (`credential_rejection`, `status_rejection`, `validity_rejection`) ghép bằng `.or_else(...)`
+Các luật là các hàm nhỏ tên rõ nghĩa (`credential_rejection`, `status_rejection`, `validity_rejection`, `scope_rejection`) ghép bằng `.or_else(...)`
 trong `check_found`: đọc thứ tự ghép là biết thứ tự ưu tiên.
 
 ## Phụ thuộc

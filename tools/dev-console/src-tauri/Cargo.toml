@@ -3,8 +3,8 @@
 # của dự án KHÔNG phải biên dịch Tauri. Không triển khai lên mini server.
 [package]
 name = "dev-console"
-description = "Công cụ dev (Tauri): xem trạng thái FSM, khung RS-485, event, dữ liệu; chế độ giả lập với station-testkit."
-version = "0.1.0"
+description = "Công cụ dev (Tauri): sửa catalog (cấu hình trạm, tài xế, xe, thẻ, mặt), đẩy xuống máy chấm công, thử thiết bị, xem DB."
+version = "0.2.0"
 edition = "2024"
 publish = false
 
@@ -15,12 +15,17 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+rfd = "0.15"
+serialport = { version = "4", default-features = false }
+rusqlite = { version = "0.32", features = ["bundled"] }
 
-# Crate của dự án (đường dẫn). Thêm dần khi các crate có code:
-station-core = { path = "../../../crates/domain/station-core", features = ["serde"] }
-# pump-fsm = { path = "../../../crates/domain/pump-fsm", features = ["serde"] }
-# pairing-fsm = { path = "../../../crates/domain/pairing-fsm", features = ["serde"] }
-# station-testkit = { path = "../../../crates/testing/station-testkit" }   # chế độ giả lập
+# Crate của dự án (đường dẫn). Công cụ dev gọi lại đúng code của hệ thống chạy thật, không viết lại.
+station-core = { path = "../../../crates/domain/station-core" }
+station-ports = { path = "../../../crates/ports/station-ports" }
+adapter-hikvision = { path = "../../../crates/adapters/adapter-hikvision" }
+adapter-montech-serial = { path = "../../../crates/adapters/adapter-montech-serial" }
+adapter-cloud-http = { path = "../../../crates/adapters/adapter-cloud-http" }
 
 # Workspace riêng: tách khỏi workspace gốc của dự án.
 [workspace]
