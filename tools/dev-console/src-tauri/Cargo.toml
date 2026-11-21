@@ -7,6 +7,7 @@ description = "Công cụ dev (Tauri): sửa catalog (cấu hình trạm, tài x
 version = "0.2.0"
 edition = "2024"
 publish = false
+default-run = "dev-console"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
