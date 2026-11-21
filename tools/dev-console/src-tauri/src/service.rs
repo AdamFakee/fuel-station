@@ -184,6 +184,137 @@ pub fn log_tail(conf_path: &str, lines: usize) -> Result<Vec<String>, String> {
     Ok(all[skip..].iter().map(|line| (*line).to_string()).collect())
 }
 
+/// Số trụ đứng ngay sau `prefix` trong dòng nhật ký, ví dụ `topology: đã chạy trụ 3 (...)` thành 3.
+fn pump_after(line: &str, prefix: &str) -> Option<i64> {
+    let rest = line.split(prefix).nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+/// Tình trạng chạy của từng trụ, suy ra từ nhật ký dịch vụ: `(số trụ) -> (trạng thái, ghi chú)`.
+/// Trạng thái: `chạy` (đã mở cổng và đang hỏi bộ số), `lỗi` (chưa chạy được), `dừng`. Ghi chú là cảnh báo gần nhất của trụ đó.
+pub fn pump_runtime(conf_path: &str) -> std::collections::HashMap<i64, (String, String)> {
+    let mut map: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+    let Ok(lines) = log_tail(conf_path, 2000) else { return map };
+    for line in &lines {
+        if let Some(pump) = pump_after(line, "topology: đã chạy trụ ") {
+            map.insert(pump, ("chạy".to_string(), String::new()));
+        } else if let Some(pump) = pump_after(line, "topology: chưa chạy được trụ ") {
+            let reason = line.split_once(&format!("trụ {pump}: ")).map_or("", |(_, rest)| rest);
+            map.insert(pump, ("lỗi".to_string(), reason.to_string()));
+        } else if let Some(pump) = pump_after(line, "topology: đã dừng trụ ") {
+            map.insert(pump, ("dừng".to_string(), String::new()));
+        } else if line.starts_with("[WARN ] trụ ") || line.starts_with("[ERROR] trụ ") {
+            if let Some(pump) = pump_after(line, "] trụ ") {
+                let note = line.split_once(&format!("trụ {pump}: ")).map_or("", |(_, rest)| rest).to_string();
+                let state = map.get(&pump).map_or_else(|| "chạy".to_string(), |(state, _)| state.clone());
+                map.insert(pump, (state, note));
+            }
+        }
+    }
+    map
+}
+
+/// Cấu hình ĐẦY ĐỦ của trạm hiện tại đang có trên server, kéo trực tiếp (không qua DB của dịch vụ): trụ kèm bộ số và máy chấm công,
+/// người và xe kèm thẻ. Thủ công, chỉ đọc: không áp vào DB của dịch vụ. `show_password` bỏ che mật khẩu máy chấm công.
+pub fn server_config(conf_path: &str, show_password: bool) -> Result<Value, String> {
+    let server = conf_value(conf_path, "server_url").ok_or("edge.conf chưa có server_url")?;
+    let token = conf_value(conf_path, "token").ok_or("edge.conf chưa có token")?;
+    let base = server.trim_end_matches('/');
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).build();
+
+    let mut cursor = 0_i64;
+    let mut changes: Vec<Value> = Vec::new();
+    for _ in 0..50 {
+        let body = agent
+            .get(&format!("{base}/edge/v1/catalog/changes?cursor={cursor}&limit=500"))
+            .set("X-Api-Key", &token)
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::Status(code, _) => format!("server trả {code}: khóa API (token) sai hoặc trạm bị tắt"),
+                other => format!("không tới được server: {other}"),
+            })?
+            .into_string()
+            .map_err(|e| e.to_string())?;
+        let page: Value = serde_json::from_str(&body).map_err(|e| format!("server trả dữ liệu sai định dạng: {e}"))?;
+        changes.extend(page["changes"].as_array().cloned().unwrap_or_default());
+        cursor = page["next_cursor"].as_i64().unwrap_or(cursor);
+        if page["has_more"] != true {
+            break;
+        }
+    }
+
+    // Mỗi thực thể có thể xuất hiện nhiều lần (mỗi lần sửa): lấy bản mới nhất theo seq (đã theo thứ tự tăng dần).
+    let mut latest: std::collections::BTreeMap<(String, String), Value> = std::collections::BTreeMap::new();
+    for change in changes {
+        let key = (change["entity_type"].as_str().unwrap_or("").to_string(), change["entity_id"].as_str().unwrap_or("").to_string());
+        latest.insert(key, change);
+    }
+    let alive = |kind: &str| -> Vec<Value> {
+        latest
+            .iter()
+            .filter(|((entity, _), change)| entity == kind && change["deleted"] != true && change["data"].is_object())
+            .map(|(_, change)| {
+                let mut data = change["data"].clone();
+                data["_version"] = change["version"].clone();
+                data
+            })
+            .collect()
+    };
+    let mask = |password: &Value| -> Value {
+        match password.as_str() {
+            Some(text) if !show_password && !text.is_empty() => Value::String("••••••••".to_string()),
+            _ => password.clone(),
+        }
+    };
+
+    let sensors = alive("pump_sensor");
+    let terminals = alive("access_terminal");
+    let mut pumps = alive("pump");
+    pumps.sort_by_key(|p| p["edge_pump_id"].as_i64().unwrap_or(0));
+    let pumps: Vec<Value> = pumps
+        .into_iter()
+        .map(|pump| {
+            let number = pump["edge_pump_id"].clone();
+            let sensor = sensors.iter().find(|s| s["edge_pump_id"] == number).cloned().unwrap_or(Value::Null);
+            let mut terminal = terminals.iter().find(|t| t["edge_pump_id"] == number).cloned().unwrap_or(Value::Null);
+            if terminal.is_object() {
+                terminal["password"] = mask(&terminal["password"]);
+            }
+            json!({ "pump": pump, "sensor": sensor, "terminal": terminal })
+        })
+        .collect();
+
+    let credentials = alive("credential");
+    let people = |kind: &str| -> Vec<Value> {
+        alive(kind)
+            .into_iter()
+            .map(|mut person| {
+                let id = person["id"].clone();
+                let owned: Vec<Value> = credentials
+                    .iter()
+                    .filter(|c| c["vehicle_id"] == id || c["driver_id"] == id)
+                    .map(|c| json!({ "method": c["method"], "external_id": c["external_id"], "status": c["status"], "has_face": c["face_file_id"].is_string() }))
+                    .collect();
+                person["credentials"] = Value::Array(owned);
+                person
+            })
+            .collect()
+    };
+
+    Ok(json!({
+        "server": base,
+        "cursor": cursor,
+        "pumps": pumps,
+        "drivers": people("driver"),
+        "vehicles": people("vehicle"),
+        "counts": {
+            "pumps": pumps.len(), "sensors": sensors.len(), "terminals": terminals.len(),
+            "drivers": people("driver").len(), "vehicles": people("vehicle").len(), "credentials": credentials.len(),
+        },
+    }))
+}
+
 /// Kiểm tra kết nối tới server: có tới được không, khóa API có hợp lệ không, và server có thay đổi danh mục nào ta chưa kéo.
 pub fn cloud_check(conf_path: &str, db_path: Option<&str>) -> Result<Value, String> {
     let server = conf_value(conf_path, "server_url").ok_or("edge.conf chưa có server_url")?;

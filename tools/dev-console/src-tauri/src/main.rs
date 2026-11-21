@@ -136,8 +136,26 @@ fn service_log(conf: String, lines: Option<usize>) -> Result<Vec<String>, String
 }
 
 #[tauri::command]
+async fn server_config(conf: String, show_password: Option<bool>) -> Result<Value, String> {
+    dev_console::service::server_config(&conf, show_password.unwrap_or(false))
+}
+
+#[tauri::command]
 async fn cloud_check(conf: String, db: Option<String>) -> Result<Value, String> {
     dev_console::service::cloud_check(&conf, db.as_deref())
+}
+
+#[tauri::command]
+fn service_pumps(conf: String, db: String) -> Result<Vec<Value>, String> {
+    let runtime = dev_console::service::pump_runtime(&conf);
+    let mut rows = ops::pumps_overview(&db)?;
+    for row in &mut rows {
+        let id = row["id"].as_i64().unwrap_or(0);
+        let (state, note) = runtime.get(&id).cloned().unwrap_or_else(|| ("chưa rõ".to_string(), String::new()));
+        row["runtime_state"] = Value::String(state);
+        row["runtime_note"] = Value::String(note);
+    }
+    Ok(rows)
 }
 
 #[tauri::command]
@@ -176,7 +194,9 @@ fn main() {
             service_start,
             service_stop,
             service_log,
+            service_pumps,
             cloud_check,
+            server_config,
             outbox_overview,
             outbox_retry,
         ])

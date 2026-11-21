@@ -121,12 +121,22 @@
       <button class="b" onclick="svcRestart()" id="svcBtnRestart">Khởi động lại</button>
       <span class="mut" id="svcBusy"></span>
     </div>
+    <h2>Các trụ dịch vụ đang xử lý</h2>
+    <p class="mut" style="font-size:12px;margin:0 0 6px">Danh sách lấy từ DB của dịch vụ (đã kéo từ server). Mỗi trụ: bộ số đọc qua cổng COM nào, máy chấm công ở IP nào, và dịch vụ đang chạy được trụ đó hay không (suy từ nhật ký).</p>
+    <div id="svcPumps"><p class="mut">Chưa có DB của dịch vụ.</p></div>
     <h2>Kết nối server</h2>
     <div class="row">
       <button class="b" onclick="svcCheckCloud()">Kiểm tra kết nối</button>
       <button class="b" onclick="svcRetry(null)">Gửi lại outbox ngay</button>
     </div>
     <div id="svcCloud"><p class="mut">Bấm "Kiểm tra kết nối" để thử tới server, xác thực khóa API và xem server có danh mục mới chưa kéo.</p></div>
+    <h2>Cấu hình hiện tại trên server (kéo thủ công)</h2>
+    <div class="row">
+      <button class="b p" onclick="svcServerConfig()">Xem cấu hình server</button>
+      <label><input type="checkbox" id="svcShowPw"> hiện mật khẩu máy chấm công</label>
+      <span class="mut" style="font-size:12px">Kéo trực tiếp từ server ngay lúc bấm, chỉ đọc (không áp vào DB của dịch vụ). So sánh với DB của dịch vụ để biết đã đồng bộ hết chưa.</span>
+    </div>
+    <div id="svcServerCfg"><p class="mut">Bấm "Xem cấu hình server" để xem đầy đủ trụ, bộ số, máy chấm công, tài xế, xe và thẻ mà server đang giao cho trạm này.</p></div>
     <h2>Đồng bộ và outbox</h2>
     <div id="svcOutbox"><p class="mut">Chưa có DB của dịch vụ.</p></div>
     <h2>Nhật ký dịch vụ</h2>
@@ -542,6 +552,7 @@ async function svcRefresh() {
     $('svcBtnStop').style.display = st.running ? '' : 'none';
     $('svcBtnRestart').style.display = st.running ? '' : 'none';
     await svcLog();
+    await svcPumps();
     await svcOutbox();
   } catch (e) { $('svcStatus').innerHTML = `<p class="bad">${esc(String(e))}</p>`; }
 }
@@ -570,6 +581,61 @@ async function svcLog() {
     pre.textContent = lines.join('\n') || '(nhật ký trống)';
     if (atEnd) pre.scrollTop = pre.scrollHeight;
   } catch (e) { $('svcLog').textContent = String(e); }
+}
+
+const RUNTIME_TAG = { 'chạy': 'ok', 'lỗi': 'bad', 'dừng': 'mut', 'chưa rõ': 'mut' };
+async function svcPumps() {
+  const db = dbFile(); if (!db) return;
+  try {
+    const rows = await invoke('service_pumps', { conf: svcConf(), db });
+    if (!rows.length) { $('svcPumps').innerHTML = '<p class="mut">DB của dịch vụ chưa có trụ nào: bật dịch vụ để kéo danh mục từ server.</p>'; return; }
+    $('svcPumps').innerHTML = `<div style="overflow:auto"><table>
+      <tr><th>Trụ</th><th>Bộ số (đọc lượng bơm)</th><th>Máy chấm công</th><th>Dịch vụ</th><th>Ghi chú / lỗi gần nhất</th><th>Phiên gần nhất</th><th>Hôm nay</th></tr>
+      ${rows.map((r) => `<tr>
+        <td><b>Trụ ${r.id}</b><div class="mut" style="font-size:12px">${esc(r.name)}${r.enabled ? '' : ' · <span class="warn">đang tắt</span>'}</div></td>
+        <td>${r.com_port ? `<code>${esc(r.com_port)}</code> · serial ${r.sensor_serial} · ${r.baud} baud` : '<span class="mut">chưa có</span>'}</td>
+        <td>${r.terminal_host ? `<code>${esc(r.terminal_host)}:${r.terminal_port}</code>` : '<span class="mut">chưa có</span>'}</td>
+        <td><span class="tag ${RUNTIME_TAG[r.runtime_state] || ''}">${esc(r.runtime_state)}</span></td>
+        <td class="mut" style="font-size:12px;max-width:340px">${esc(r.runtime_note)}</td>
+        <td>${stateTag(r.last_state)} <span class="mut" style="font-size:12px">${fmtTime(r.last_state_at)}</span></td>
+        <td>${r.sales_today} lượt · ${fmtMl(r.ml_today)}</td></tr>`).join('')}</table></div>`;
+  } catch (e) { $('svcPumps').innerHTML = `<p class="mut">${esc(String(e))}</p>`; }
+}
+
+async function svcServerConfig() {
+  const conf = svcConf(); if (!conf) return say('Chưa có edge.conf.', 'warn');
+  $('svcServerCfg').innerHTML = '<p class="mut">Đang kéo cấu hình từ server...</p>';
+  try {
+    const c = await invoke('server_config', { conf, showPassword: $('svcShowPw').checked });
+    // So với DB của dịch vụ
+    let local = {};
+    try { const o = await invoke('db_overview', { path: dbFile() }); o.counts.forEach((r) => local[r['bảng']] = r['số']); } catch (_) { /* chưa có DB */ }
+    const cmp = (label, server, localValue) => {
+      const same = localValue != null && localValue === server;
+      return box(label, `${server} <span class="${same ? 'ok' : 'warn'}" style="font-size:12px">${localValue == null ? '(dịch vụ chưa có DB)' : same ? 'khớp dịch vụ' : `dịch vụ: ${localValue}`}</span>`);
+    };
+    const n = c.counts;
+    const pumpRows = c.pumps.map((p) => `<tr>
+      <td><b>Trụ ${p.pump.edge_pump_id}</b><div class="mut" style="font-size:12px">${esc(p.pump.name)} · ${esc(p.pump.code || '')}${p.pump.enabled ? '' : ' · <span class="warn">tắt</span>'}</div></td>
+      <td>${p.sensor ? `<code>${esc(p.sensor.com_port)}</code> · serial ${p.sensor.serial} · ${p.sensor.baud} baud · v${p.sensor._version}` : '<span class="mut">chưa có</span>'}</td>
+      <td>${p.terminal ? `<code>${esc(p.terminal.host)}:${p.terminal.port}</code>${p.terminal.https ? ' https' : ''} · mã ${esc(p.terminal.terminal_code)} · tài khoản <code>${esc(p.terminal.username)}</code> · mật khẩu <code>${esc(p.terminal.password || '(trống)')}</code> · v${p.terminal._version}` : '<span class="mut">chưa có</span>'}</td>
+      <td class="mut">v${p.pump._version}</td></tr>`).join('');
+    const credText = (list) => list.length ? list.map((x) => `${{ card: 'thẻ', face: 'mặt', fingerprint: 'vân tay' }[x.method] || x.method} ${esc(x.external_id)}${x.status === 'active' ? '' : ' (thu hồi)'}${x.has_face ? ' 📷' : ''}`).join(', ') : '<span class="mut">không có</span>';
+    const driverRows = c.drivers.map((d) => `<tr><td><code>${esc(d.code)}</code></td><td>${esc(d.full_name)}</td><td>${stateTag(d.status === 'active' ? 'completed' : 'aborted').replace(/completed|aborted/, esc(d.status))}</td>
+      <td class="mut" style="font-size:12px">${esc(d.valid_from || '—')} → ${esc(d.valid_to || '—')}</td><td style="font-size:12px">${credText(d.credentials)}</td></tr>`).join('');
+    const vehicleRows = c.vehicles.map((v) => `<tr><td><code>${esc(v.code)}</code></td><td>${esc(v.plate)}</td><td>${stateTag(v.status === 'active' ? 'completed' : 'aborted').replace(/completed|aborted/, esc(v.status))}</td>
+      <td>${v.allowed_here ? '<span class="ok">được đổ ở trạm này</span>' : '<span class="warn">không được đổ ở trạm này</span>'}</td><td style="font-size:12px">${credText(v.credentials)}</td></tr>`).join('');
+    $('svcServerCfg').innerHTML = `<div class="row">
+        ${box('Server', esc(c.server).replace(/^https?:\/\//, ''))}${box('Cursor', c.cursor)}
+        ${cmp('Trụ', n.pumps, local['trụ'])}${cmp('Máy chấm công', n.terminals, local['máy chấm công'])}
+        ${cmp('Người và xe', n.drivers + n.vehicles, local['người và xe'])}${cmp('Thẻ, mặt', n.credentials, local['thẻ, mặt'])}</div>
+      <h3>Trụ của trạm này (${n.pumps})</h3>
+      <div style="overflow:auto"><table><tr><th>Trụ</th><th>Bộ số Montech</th><th>Máy chấm công Hikvision</th><th>Phiên bản</th></tr>${pumpRows}</table></div>
+      <h3>Tài xế (${n.drivers})</h3>
+      <div style="overflow:auto;max-height:260px"><table><tr><th>Mã</th><th>Họ tên</th><th>Trạng thái</th><th>Hiệu lực</th><th>Thẻ, mặt, vân tay</th></tr>${driverRows}</table></div>
+      <h3>Xe (${n.vehicles})</h3>
+      <div style="overflow:auto;max-height:260px"><table><tr><th>Mã</th><th>Biển số</th><th>Trạng thái</th><th>Trạm này</th><th>Thẻ</th></tr>${vehicleRows}</table></div>`;
+  } catch (e) { $('svcServerCfg').innerHTML = `<p class="bad">${esc(String(e))}</p>`; }
 }
 
 async function svcCheckCloud() {

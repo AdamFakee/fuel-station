@@ -37,6 +37,8 @@ fn tools() -> Vec<Value> {
         tool("service_start", "Bật edge-service thật với edge.conf này (tự build nếu chưa có tệp chạy). Nhật ký ghi vào <data_dir>/service.log.", json!({ "conf": { "type": "string" } }), &["conf"]),
         tool("service_stop", "Dừng êm edge-service (khóa van các trụ trước khi thoát); quá hạn mới ép tắt.", json!({ "conf": { "type": "string" } }), &["conf"]),
         tool("service_log", "Các dòng cuối nhật ký của edge-service.", json!({ "conf": { "type": "string" }, "lines": { "type": "integer" } }), &["conf"]),
+        tool("service_pumps", "Các trụ edge-service đang xử lý: bộ số (COM, serial), máy chấm công (IP), phiên gần nhất, lượt hôm nay, và tình trạng chạy suy từ nhật ký.", json!({ "conf": { "type": "string" }, "db": db }), &["conf", "db"]),
+        tool("server_config", "Cấu hình đầy đủ của trạm đang có trên server (kéo trực tiếp): trụ kèm bộ số và máy chấm công, tài xế, xe, thẻ. Mật khẩu máy chấm công bị che trừ khi show_password.", json!({ "conf": { "type": "string" }, "show_password": { "type": "boolean" } }), &["conf"]),
         tool("cloud_check", "Kiểm tra kết nối từ edge.conf tới server thật: tới được không, khóa API hợp lệ không, còn bao nhiêu thay đổi danh mục chưa kéo.", json!({ "conf": { "type": "string" }, "db": { "type": "string" } }), &["conf"]),
         tool("outbox_overview", "Đồng bộ với server: cursor, outbox theo trạng thái, các dòng gần nhất kèm lỗi.", json!({ "db": db }), &["db"]),
         tool("outbox_retry", "Gửi lại outbox ngay (dòng dead về pending, dòng chờ đến hạn ngay). Bỏ `id` là tất cả.", json!({ "db": db, "id": { "type": "integer" } }), &["db"]),
@@ -176,6 +178,18 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             str_arg(args, "conf")?,
             usize::try_from(int_arg(args, "lines").unwrap_or(100)).unwrap_or(100),
         )?),
+        "service_pumps" => {
+            let runtime = dev_console::service::pump_runtime(str_arg(args, "conf")?);
+            let mut rows = ops::pumps_overview(str_arg(args, "db")?)?;
+            for row in &mut rows {
+                let id = row["id"].as_i64().unwrap_or(0);
+                let (state, note) = runtime.get(&id).cloned().unwrap_or_else(|| ("chưa rõ".to_string(), String::new()));
+                row["runtime_state"] = Value::String(state);
+                row["runtime_note"] = Value::String(note);
+            }
+            to_value(rows)
+        }
+        "server_config" => dev_console::service::server_config(str_arg(args, "conf")?, args.get("show_password").and_then(Value::as_bool).unwrap_or(false)),
         "cloud_check" => dev_console::service::cloud_check(str_arg(args, "conf")?, args.get("db").and_then(Value::as_str)),
         "outbox_overview" => ops::outbox_overview(str_arg(args, "db")?),
         "outbox_retry" => to_value(ops::outbox_retry(str_arg(args, "db")?, int_arg(args, "id"))?),

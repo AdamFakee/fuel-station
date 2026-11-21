@@ -282,6 +282,24 @@ pub fn db_overview(path: &str) -> Result<Value, String> {
     }))
 }
 
+/// Các trụ dịch vụ đang xử lý (đọc từ DB của nó): tên, bật hay tắt, bộ số (cổng COM, serial), máy chấm công (địa chỉ),
+/// phiên gần nhất và số lượt hôm nay. Tình trạng chạy ghép thêm từ nhật ký ở `service::pump_runtime`.
+pub fn pumps_overview(path: &str) -> Result<Vec<Value>, String> {
+    let conn = open_db(path)?;
+    let since = i64::try_from(day_start_ms(now_ms())).unwrap_or(0);
+    let since_param: &dyn rusqlite::ToSql = &since;
+    query_rows(
+        &conn,
+        "SELECT p.id, p.name, p.enabled, s.com_port, s.serial AS sensor_serial, s.baud, t.id AS terminal_id, t.host AS terminal_host, t.port AS terminal_port,
+            (SELECT f.state FROM fuel_session f WHERE f.pump_id = p.id ORDER BY f.id DESC LIMIT 1) AS last_state,
+            (SELECT f.state_changed_at FROM fuel_session f WHERE f.pump_id = p.id ORDER BY f.id DESC LIMIT 1) AS last_state_at,
+            (SELECT COUNT(*) FROM fuel_session f JOIN sale a ON a.session_id = f.id WHERE f.pump_id = p.id AND a.finished_at >= ?1) AS sales_today,
+            (SELECT COALESCE(SUM(a.pumped_ml), 0) FROM fuel_session f JOIN sale a ON a.session_id = f.id WHERE f.pump_id = p.id AND a.finished_at >= ?1) AS ml_today
+         FROM pump p LEFT JOIN sensor s ON s.pump_id = p.id LEFT JOIN terminal t ON t.pump_id = p.id ORDER BY p.id",
+        &[since_param],
+    )
+}
+
 /// Cursor danh mục đã kéo từ server (chuỗi mờ), `None` nếu chưa kéo lần nào.
 pub fn sync_cursor(path: &str) -> Result<Option<String>, String> {
     let conn = open_db(path)?;

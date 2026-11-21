@@ -44,6 +44,15 @@ fn controls_the_real_edge_service_against_the_real_backend() {
     assert_eq!(check["reachable"], true, "{check}");
     assert_eq!(check["authenticated"], true, "{check}");
 
+    // 1b. Cấu hình đầy đủ của trạm trên server, mật khẩu máy chấm công mặc định bị che
+    let config = service::server_config(&conf, false).unwrap();
+    assert!(config["pumps"].as_array().unwrap().len() >= 2, "{config}");
+    assert!(config["counts"]["drivers"].as_i64().unwrap() > 0);
+    let first_terminal = &config["pumps"][0]["terminal"];
+    assert_eq!(first_terminal["password"], "••••••••", "mật khẩu phải bị che");
+    let shown = service::server_config(&conf, true).unwrap();
+    assert_ne!(shown["pumps"][0]["terminal"]["password"], "••••••••");
+
     // 2. Bật dịch vụ thật
     let started = service::start(&conf).unwrap();
     println!("đã bật: {started}");
@@ -56,6 +65,18 @@ fn controls_the_real_edge_service_against_the_real_backend() {
     let counts = ops::db_overview(&db).unwrap();
     let party = counts["counts"].as_array().unwrap().iter().find(|r| r["bảng"] == "người và xe").unwrap()["số"].as_i64().unwrap();
     assert!(party > 0, "chưa có người và xe từ backend");
+
+    // 3b. Biết từng trụ đang lấy từ đâu: bộ số, máy chấm công, và tình trạng chạy suy từ nhật ký
+    wait_for("tình trạng chạy của trụ", 40, || service::pump_runtime(&conf).contains_key(&1));
+    let runtime = service::pump_runtime(&conf);
+    let pumps = ops::pumps_overview(&db).unwrap();
+    assert!(pumps.len() >= 2, "cần các trụ của trạm");
+    for pump in &pumps {
+        let id = pump["id"].as_i64().unwrap();
+        let state = runtime.get(&id).map_or("chưa rõ", |(state, _)| state.as_str());
+        println!("trụ {id} {} · {} · máy {} · {state}", pump["name"], pump["com_port"], pump["terminal_host"]);
+        assert!(pump["com_port"].is_string() && pump["terminal_host"].is_string(), "trụ thiếu bộ số hoặc máy chấm công");
+    }
 
     // 4. Đã kéo hết: không còn thay đổi chưa kéo
     let after = service::cloud_check(&conf, Some(&db)).unwrap();
