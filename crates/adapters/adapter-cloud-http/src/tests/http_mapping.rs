@@ -5,7 +5,7 @@ use station_core::{
     CredentialStatus, ErrorKind, Method, PartyKind, PartyStatus, PortError, TimeMs,
 };
 use station_ports::cloud_sink::Envelope;
-use station_ports::master_data_source::{Change, FaceSource};
+use station_ports::master_data_source::{Change, FaceSource, GoneKind};
 
 use crate::{HttpCloudSink, HttpMasterData, format_rfc3339, parse_rfc3339, stable_id};
 
@@ -131,6 +131,48 @@ fn change_without_data_belongs_to_another_station_and_is_skipped() {
     assert!(
         map(r#"{"entity_type":"pump","entity_id":"x","version":1,"deleted":false}"#).is_empty()
     );
+}
+
+/// tài xế, xe, thẻ, trụ bị xóa trên server (không còn dữ liệu, chỉ còn mã): trạm phải biết để gỡ khỏi máy chấm công
+#[test]
+fn deleted_records_become_gone_changes() {
+    for (entity, kind) in [
+        ("driver", GoneKind::Party),
+        ("vehicle", GoneKind::Party),
+        ("credential", GoneKind::Credential),
+        ("pump", GoneKind::Pump),
+        ("pump_sensor", GoneKind::Sensor),
+        ("access_terminal", GoneKind::Terminal),
+    ] {
+        let changes = map(&format!(
+            r#"{{"entity_type":"{entity}","entity_id":"gone-1","version":4,"deleted":true}}"#
+        ));
+        assert_eq!(
+            changes,
+            vec![Change::Gone {
+                kind,
+                cloud_id: "gone-1".to_string(),
+                version: 4
+            }],
+            "{entity}"
+        );
+    }
+}
+
+/// thẻ mặt đã thu hồi (ảnh có thể đã bị xóa trên server): không tải ảnh, chỉ ghi nhận thu hồi
+#[test]
+fn revoked_face_credential_does_not_download_the_image() {
+    let changes = map(
+        r#"{"entity_type":"credential","entity_id":"c-9","version":3,"deleted":false,
+            "data":{"method":"face","external_id":"TX1","driver_id":"d-1","status":"revoked","face_file_id":"f-1"}}"#,
+    );
+
+    assert_eq!(
+        changes.len(),
+        1,
+        "chỉ có thay đổi credential, không có Change::Face"
+    );
+    assert!(matches!(changes[0], Change::Credential(_)));
 }
 
 #[test]

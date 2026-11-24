@@ -224,7 +224,8 @@ pub fn validate(pumps: &[PumpConfig]) -> Result<(), Vec<ConfigError>> {
     let mut terminal_owners: HashMap<TerminalId, PumpId> = HashMap::new();
     let mut addresses: HashMap<(Ipv4, u32), TerminalId> = HashMap::new();
 
-    for pump in pumps {
+    // Trụ đã tắt (ngừng vận hành) không chạy nên không cần cấu hình đủ: bỏ khỏi kiểm tra, để một trụ cũ hỏng không chặn cả trạm.
+    for pump in pumps.iter().filter(|pump| pump.enabled) {
         if !pump_ids.insert(pump.id) {
             errors.push(ConfigError::DuplicatePumpId { pump: pump.id });
         }

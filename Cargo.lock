@@ -49,6 +49,7 @@ dependencies = [
 name = "adapter-sqlite"
 version = "0.1.0"
 dependencies = [
+ "log",
  "rusqlite",
  "serde_json",
  "station-core",

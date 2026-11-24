@@ -5,8 +5,8 @@ use station_core::{
     PumpId, Secret, SensorSerial, TerminalId, TimeMs,
 };
 use station_ports::master_data_source::{
-    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, PartyRecord, PullBatch, PumpRecord,
-    Removed, SensorRecord, TerminalRecord,
+    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, GoneKind, PartyRecord, PullBatch,
+    PumpRecord, Removed, SensorRecord, TerminalRecord,
 };
 use station_ports::party_repo::{PartyRepo, SyncAction, SyncFailure, SyncKey, SyncRecord, SyncRow};
 use station_ports::terminal_admin::TerminalCommand;
@@ -241,47 +241,44 @@ fn version_zero_is_invalid_data() {
     assert_eq!(count_rows(&store, "party"), 0);
 }
 
-/// lỗi thì không dời cursor và không ghi gì: credential nhắc tới người chưa có
+/// credential nhắc tới người không còn trong danh mục (đã xóa trên server): bỏ riêng credential đó, lô vẫn áp và cursor dời
 #[test]
-fn apply_changes_rolls_back_cursor_on_failure() {
+fn credential_of_a_missing_person_is_skipped_without_blocking_the_batch() {
     let store = store_with_terminals(false);
 
-    let error = store
+    let report = store
         .apply(&batch(vec![party(1, 1), card(10, 99, "X", 1)], "c1"), NOW)
-        .expect_err("người 99 chưa có");
+        .expect("lô vẫn áp được");
 
-    assert_eq!(error.kind(), ErrorKind::Conflict);
-    assert_eq!(
-        count_rows(&store, "party"),
-        0,
-        "người 1 đã chèn phải được hoàn tác"
-    );
+    assert_eq!(report.applied, 1);
+    assert_eq!(count_rows(&store, "party"), 1);
+    assert_eq!(count_rows(&store, "credential"), 0);
     assert_eq!(
         store.cursor().expect("không lỗi"),
-        Some(Cursor("c0".to_string())),
-        "cursor không dời"
+        Some(Cursor("c1".to_string()))
     );
 }
 
-/// áp cấu hình trạm và dời cursor trong một giao dịch: lô vi phạm ràng buộc thì không có gì được ghi
+/// áp cấu hình trạm và dời cursor trong một giao dịch: thay đổi vi phạm ràng buộc bị bỏ riêng, phần còn lại của lô vẫn được áp
 #[test]
-fn applying_topology_change_is_atomic_with_cursor() {
+fn applying_topology_change_skips_only_the_conflicting_record() {
     let store = store_with_terminals(false);
     apply(&store, vec![sensor(1001, 1, "COM1", 1)], "c1");
 
-    // Trụ 2 hợp lệ nhưng cảm biến của nó trùng COM1 với trụ 1: cả lô bị từ chối.
-    let error = store
+    // Trụ 2 hợp lệ nhưng cảm biến của nó trùng COM1 với trụ 1: chỉ cảm biến bị bỏ, trụ 2 vẫn được ghi.
+    let report = store
         .apply(
             &batch(vec![pump(2, 1), sensor(1002, 2, "COM1", 1)], "c2"),
             NOW,
         )
-        .expect_err("trùng COM");
+        .expect("lô vẫn áp được");
 
-    assert_eq!(error.kind(), ErrorKind::Conflict);
-    assert_eq!(count_rows(&store, "pump"), 1, "trụ 2 không được ghi");
+    assert_eq!(report.applied, 1);
+    assert_eq!(count_rows(&store, "pump"), 2, "trụ 2 được ghi");
+    assert_eq!(count_rows(&store, "sensor"), 1, "cảm biến trùng COM bị bỏ");
     assert_eq!(
         store.cursor().expect("không lỗi"),
-        Some(Cursor("c1".to_string()))
+        Some(Cursor("c2".to_string()))
     );
 }
 
@@ -846,9 +843,17 @@ fn pump_has_at_most_one_sensor_and_one_terminal() {
     );
 
     apply(&store, vec![sensor(1002, 1, "COM2", 2)], "c2");
-    let second_terminal = store
+    // Trụ đã có máy: bản ghi vi phạm ràng buộc bị bỏ riêng, lô vẫn áp được (không chặn đồng bộ).
+    store
         .apply(&batch(vec![terminal("T9", 1, "192.168.1.9", 1)], "c3"), NOW)
-        .expect_err("trụ đã có máy");
+        .expect("lô vẫn áp được");
+    let terminals: Vec<String> = store
+        .with_connection(|c| {
+            c.prepare("SELECT id FROM terminal")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+        .expect("đọc máy");
 
     let sensors: Vec<(i64, String)> = store
         .with_connection(|c| {
@@ -858,7 +863,7 @@ fn pump_has_at_most_one_sensor_and_one_terminal() {
         })
         .expect("đọc cảm biến");
     assert_eq!(sensors, vec![(1002, "COM2".to_string())]);
-    assert_eq!(second_terminal.kind(), ErrorKind::Conflict);
+    assert_eq!(terminals, vec!["T1".to_string()]);
 }
 
 /// hai trụ cùng serial cảm biến (mặc định 1234) nhưng khác cổng COM là hợp lệ
@@ -895,15 +900,12 @@ fn com_port_and_terminal_address_are_unique() {
         "c1",
     );
 
-    let same_com = store
-        .apply(&batch(vec![sensor(1002, 2, "COM1", 1)], "c2"), NOW)
-        .expect_err("trùng COM");
-    let same_address = store
-        .apply(&batch(vec![terminal("T2", 2, "192.168.1.1", 1)], "c2"), NOW)
-        .expect_err("trùng địa chỉ");
+    // Trùng COM hoặc trùng địa chỉ máy: bản ghi bị bỏ, không ghi vào DB và không làm hỏng lô.
+    apply(&store, vec![sensor(1002, 2, "COM1", 1)], "c2");
+    apply(&store, vec![terminal("T2", 2, "192.168.1.1", 1)], "c3");
 
-    assert_eq!(same_com.kind(), ErrorKind::Conflict);
-    assert_eq!(same_address.kind(), ErrorKind::Conflict);
+    assert_eq!(count_rows(&store, "sensor"), 1);
+    assert_eq!(count_rows(&store, "terminal"), 1);
 }
 
 /// gỡ trụ thì gỡ luôn cảm biến, máy chấm công và dòng đồng bộ của máy đó
@@ -924,4 +926,149 @@ fn removing_a_pump_removes_its_sensor_terminal_and_sync_rows() {
     assert_eq!(count_rows(&store, "pump"), 1);
     assert_eq!(count_rows(&store, "terminal"), 1);
     assert_eq!(pending(&store).len(), 1, "chỉ còn dòng của T1");
+}
+
+/// Hai trụ khai cùng địa chỉ máy chấm công: bản ghi trùng bị bỏ riêng, các thay đổi khác trong lô vẫn được áp và cursor vẫn dời.
+#[test]
+fn duplicate_terminal_address_is_skipped_without_blocking_the_batch() {
+    let store = SqliteStore::open_in_memory().expect("mở DB");
+    apply(
+        &store,
+        vec![pump(1, 1), terminal("T1", 1, "192.168.1.5", 1)],
+        "c1",
+    );
+
+    apply(
+        &store,
+        vec![pump(2, 1), terminal("T2", 2, "192.168.1.5", 1), party(7, 1)],
+        "c2",
+    );
+
+    let (terminals, parties): (i64, i64) = store
+        .with_connection(|c| {
+            Ok((
+                c.query_row("SELECT COUNT(*) FROM terminal", [], |r| r.get(0))?,
+                c.query_row("SELECT COUNT(*) FROM party", [], |r| r.get(0))?,
+            ))
+        })
+        .expect("đếm");
+    assert_eq!((terminals, parties), (1, 1));
+    assert_eq!(
+        store.cursor().expect("cursor"),
+        Some(Cursor("c2".to_string()))
+    );
+}
+
+/// người bị xóa trên server: đánh dấu ngưng, thu hồi thẻ và đặt lại việc đẩy để gỡ khỏi máy chấm công
+#[test]
+fn a_person_deleted_on_the_server_is_removed_from_the_terminals() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
+    // Giả lập đã đẩy xong xuống máy.
+    for row in pending(&store) {
+        store
+            .mark_synced(&row.key, row.desired_version, NOW)
+            .expect("đã đẩy");
+    }
+    assert!(pending(&store).is_empty());
+
+    apply(
+        &store,
+        vec![Change::Gone {
+            kind: GoneKind::Party,
+            cloud_id: "cp1".to_string(),
+            version: 1,
+        }],
+        "c2",
+    );
+
+    let rows = pending(&store);
+    let action = |record: SyncRecord| {
+        rows.iter()
+            .find(|r| r.key.record == record)
+            .map(|r| r.action)
+    };
+    assert_eq!(
+        action(SyncRecord::Person(PartyId(1))),
+        Some(SyncAction::Delete)
+    );
+    assert_eq!(
+        action(SyncRecord::Card(CredentialId(10))),
+        Some(SyncAction::Delete)
+    );
+
+    // Làm lại không đổi gì (idempotent).
+    let again = store
+        .apply(
+            &batch(
+                vec![Change::Gone {
+                    kind: GoneKind::Party,
+                    cloud_id: "cp1".to_string(),
+                    version: 1,
+                }],
+                "c3",
+            ),
+            NOW,
+        )
+        .expect("áp lại");
+    assert_eq!(again.applied, 0);
+}
+
+/// trụ bị xóa trên server: gỡ khỏi cấu hình trạm cùng máy chấm công của nó
+#[test]
+fn a_pump_deleted_on_the_server_is_removed_with_its_terminal() {
+    let store = store_with_terminals(false);
+    assert_eq!(count_rows(&store, "pump"), 1);
+
+    apply(
+        &store,
+        vec![Change::Gone {
+            kind: GoneKind::Pump,
+            cloud_id: "pump1".to_string(),
+            version: 1,
+        }],
+        "c2",
+    );
+
+    assert_eq!(count_rows(&store, "pump"), 0);
+    assert_eq!(count_rows(&store, "terminal"), 0);
+}
+
+/// bị cấm rồi bỏ cấm: thẻ phải được đẩy lại (máy đã xóa cả người lẫn thẻ lúc bị cấm)
+#[test]
+fn unblocking_a_person_requeues_their_card() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
+    for row in pending(&store) {
+        store
+            .mark_synced(&row.key, row.desired_version, NOW)
+            .expect("đã đẩy");
+    }
+
+    let blocked = person(1, PartyKind::Driver, PartyStatus::Blocked);
+    apply(&store, vec![party_with(blocked, 2)], "c2");
+    for row in pending(&store) {
+        store
+            .mark_synced(&row.key, row.desired_version, NOW)
+            .expect("đã gỡ khỏi máy");
+    }
+    assert!(pending(&store).is_empty());
+
+    apply(&store, vec![party(1, 3)], "c3");
+
+    let rows = pending(&store);
+    let action = |record: SyncRecord| {
+        rows.iter()
+            .find(|r| r.key.record == record)
+            .map(|r| r.action)
+    };
+    assert_eq!(
+        action(SyncRecord::Person(PartyId(1))),
+        Some(SyncAction::Upsert)
+    );
+    assert_eq!(
+        action(SyncRecord::Card(CredentialId(10))),
+        Some(SyncAction::Upsert),
+        "thẻ phải được thêm lại"
+    );
 }

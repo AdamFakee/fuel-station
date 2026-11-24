@@ -68,7 +68,8 @@ impl PartyRepo for InMemoryRepo {
                 | Change::Pump(_)
                 | Change::Sensor(_)
                 | Change::Terminal(_)
-                | Change::Removed(_) => applied += 1,
+                | Change::Removed(_)
+                | Change::Gone { .. } => applied += 1,
             }
         }
         inner.cursor = Some(batch.next_cursor.clone());

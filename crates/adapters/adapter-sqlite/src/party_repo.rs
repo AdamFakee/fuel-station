@@ -20,8 +20,8 @@ use station_core::{
     TimeMs,
 };
 use station_ports::master_data_source::{
-    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, PartyRecord, PullBatch, PumpRecord,
-    Removed, SensorRecord, TerminalRecord,
+    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, GoneKind, PartyRecord, PullBatch,
+    PumpRecord, Removed, SensorRecord, TerminalRecord,
 };
 use station_ports::party_repo::{
     ApplyReport, PartyRepo, PumpSetup, SyncAction, SyncFailure, SyncKey, SyncRecord, SyncRow,
@@ -61,7 +61,7 @@ const fn change_version(change: &Change) -> Option<u64> {
         Change::Pump(record) => Some(record.version),
         Change::Sensor(record) => Some(record.version),
         Change::Terminal(record) => Some(record.version),
-        Change::Removed(_) => None,
+        Change::Removed(_) | Change::Gone { .. } => None,
     }
 }
 
@@ -102,15 +102,45 @@ impl PartyRepo for SqliteStore {
         let now_ms = time_to_db(now)?;
         let now_s = millis_to_seconds(now);
 
-        let outcome = self.with_connection(|connection| {
+        self.with_connection(|connection| {
             let transaction = connection.unchecked_transaction()?;
             let (mut applied, mut skipped_stale) = (0, 0);
             for change in &batch.changes {
-                match apply_change(&transaction, change, now_s, now_ms)? {
-                    ChangeOutcome::Applied => applied += 1,
-                    ChangeOutcome::Skipped => skipped_stale += 1,
-                    // Bỏ giao dịch (không commit): không có gì được ghi, cursor không dời.
-                    ChangeOutcome::MissingParty(party) => return Ok(Err(party)),
+                // Mỗi thay đổi trong một savepoint: một bản ghi vi phạm ràng buộc của DB (ví dụ hai máy chấm công cùng
+                // địa chỉ) bị bỏ riêng và ghi cảnh báo, không làm hỏng cả lô và chặn đồng bộ mãi mãi.
+                transaction.execute_batch("SAVEPOINT apply_change")?;
+                let before = describe_before(&transaction, change)?;
+                match apply_change(&transaction, change, now_s, now_ms) {
+                    Ok(ChangeOutcome::Applied) => {
+                        applied += 1;
+                        if let Some(before) = before {
+                            record_sync_log(change, &before, now_ms);
+                        }
+                        transaction.execute_batch("RELEASE apply_change")?;
+                    }
+                    Ok(ChangeOutcome::Skipped) => {
+                        skipped_stale += 1;
+                        transaction.execute_batch("RELEASE apply_change")?;
+                    }
+                    // Credential của một người không còn trong danh mục (ví dụ người đã bị xóa trên server): bỏ riêng credential đó.
+                    Ok(ChangeOutcome::MissingParty(party)) => {
+                        transaction.execute_batch("ROLLBACK TO apply_change; RELEASE apply_change")?;
+                        log::warn!(
+                            "đồng bộ: bỏ qua credential của người {} vì người đó không còn trong danh mục",
+                            party.0
+                        );
+                    }
+                    Err(rusqlite::Error::SqliteFailure(failure, message))
+                        if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+                    {
+                        transaction.execute_batch("ROLLBACK TO apply_change; RELEASE apply_change")?;
+                        log::warn!(
+                            "đồng bộ: bỏ qua một thay đổi từ server vì vi phạm ràng buộc của DB ({}): {:?}",
+                            message.unwrap_or_default(),
+                            change_label(change)
+                        );
+                    }
+                    Err(error) => return Err(error),
                 }
             }
             transaction.execute(
@@ -119,17 +149,10 @@ impl PartyRepo for SqliteStore {
                 params![batch.next_cursor.0, now_ms],
             )?;
             transaction.commit()?;
-            Ok(Ok(ApplyReport {
+            Ok(ApplyReport {
                 applied,
                 skipped_stale,
-            }))
-        })?;
-
-        outcome.map_err(|party| {
-            PortError::conflict(format!(
-                "credential nhắc tới người {} chưa có trong danh mục (người phải đứng trước credential trong lô)",
-                party.0
-            ))
+            })
         })
     }
 
@@ -306,6 +329,7 @@ fn apply_change(
         Change::Sensor(record) => apply_sensor(tx, record, now_s),
         Change::Terminal(record) => apply_terminal(tx, record, now_s, now_ms),
         Change::Removed(removed) => apply_removed(tx, removed),
+        Change::Gone { kind, cloud_id, .. } => apply_gone(tx, *kind, cloud_id, now_s, now_ms),
     }
 }
 
@@ -336,6 +360,13 @@ fn apply_party(
     )? {
         return Ok(ChangeOutcome::Skipped);
     }
+    let old_status: Option<String> = tx
+        .query_row(
+            "SELECT status FROM party WHERE id = ?1",
+            params![person.id.0],
+            |row| row.get(0),
+        )
+        .optional()?;
     tx.execute(
         "INSERT INTO party (id, code, kind, name, plate, status, valid_from, valid_to, allowed_here, created_at, updated_at, cloud_id, version)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?12, ?9, ?9, ?10, ?11)
@@ -359,6 +390,21 @@ fn apply_party(
         ],
     )?;
     mark_sync_pending(tx, "party", person.id.0, version, now_ms)?;
+    // Đổi giữa hoạt động và bị cấm, ngưng (cấm rồi bỏ cấm): thẻ, mặt của người đó cũng phải đẩy lại. Khi bị cấm máy xóa cả
+    // người lẫn thẻ, mặt; bỏ cấm mà chỉ đẩy hồ sơ thì người về lại máy nhưng mất thẻ và mặt.
+    let new_status = party_status_text(person.status);
+    if old_status
+        .as_deref()
+        .is_some_and(|old| (old == "active") != (new_status == "active"))
+    {
+        let credentials: Vec<(i64, i64)> = tx
+            .prepare("SELECT id, version FROM credential WHERE party_id = ?1 AND method IN ('card', 'face')")?
+            .query_map(params![person.id.0], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (credential, credential_version) in credentials {
+            mark_sync_pending(tx, "credential", credential, credential_version, now_ms)?;
+        }
+    }
     Ok(ChangeOutcome::Applied)
 }
 
@@ -552,6 +598,110 @@ fn apply_terminal(
         )?;
     }
     Ok(ChangeOutcome::Applied)
+}
+
+/// Bản ghi bị xóa trên server (chỉ biết mã bên server). Người, xe, thẻ không bị xóa khỏi DB của trạm (còn dùng cho lịch sử phiên)
+/// mà bị đánh dấu ngưng, thu hồi để dịch vụ gỡ khỏi các máy chấm công. Làm lại nhiều lần không hại.
+fn apply_gone(
+    tx: &Transaction<'_>,
+    kind: GoneKind,
+    cloud_id: &str,
+    now_s: i64,
+    now_ms: i64,
+) -> rusqlite::Result<ChangeOutcome> {
+    match kind {
+        GoneKind::Party => {
+            let row: Option<(i64, i64, String)> = tx
+                .query_row(
+                    "SELECT id, version, status FROM party WHERE cloud_id = ?1",
+                    params![cloud_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((id, version, status)) = row else {
+                return Ok(ChangeOutcome::Skipped);
+            };
+            if status == "inactive" {
+                return Ok(ChangeOutcome::Skipped);
+            }
+            let next = version.saturating_add(1);
+            tx.execute(
+                "UPDATE party SET status = 'inactive', version = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, next, now_s],
+            )?;
+            mark_sync_pending(tx, "party", id, next, now_ms)?;
+            // Thẻ, mặt của người đó cũng thu hồi để gỡ khỏi máy.
+            let credentials: Vec<(i64, i64, String)> = tx
+                .prepare("SELECT id, version, method FROM credential WHERE party_id = ?1 AND status = 'active'")?
+                .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (credential, credential_version, method) in credentials {
+                let next = credential_version.saturating_add(1);
+                tx.execute("UPDATE credential SET status = 'revoked', revoked_at = ?2, version = ?3 WHERE id = ?1", params![credential, now_s, next])?;
+                if method != "fingerprint" {
+                    mark_sync_pending(tx, "credential", credential, next, now_ms)?;
+                }
+            }
+            Ok(ChangeOutcome::Applied)
+        }
+        GoneKind::Credential => {
+            let row: Option<(i64, i64, String, String)> = tx
+                .query_row(
+                    "SELECT id, version, status, method FROM credential WHERE cloud_id = ?1",
+                    params![cloud_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let Some((id, version, status, method)) = row else {
+                return Ok(ChangeOutcome::Skipped);
+            };
+            if status == "revoked" {
+                return Ok(ChangeOutcome::Skipped);
+            }
+            let next = version.saturating_add(1);
+            tx.execute("UPDATE credential SET status = 'revoked', revoked_at = ?2, version = ?3 WHERE id = ?1", params![id, now_s, next])?;
+            if method != "fingerprint" {
+                mark_sync_pending(tx, "credential", id, next, now_ms)?;
+            }
+            Ok(ChangeOutcome::Applied)
+        }
+        GoneKind::Pump => {
+            let id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM pump WHERE cloud_id = ?1",
+                    params![cloud_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            id.map_or(Ok(ChangeOutcome::Skipped), |id| {
+                apply_removed(tx, &Removed::Pump(PumpId(id)))
+            })
+        }
+        GoneKind::Sensor => {
+            let pump: Option<i64> = tx
+                .query_row(
+                    "SELECT pump_id FROM sensor WHERE cloud_id = ?1",
+                    params![cloud_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            pump.map_or(Ok(ChangeOutcome::Skipped), |pump| {
+                apply_removed(tx, &Removed::Sensor(PumpId(pump)))
+            })
+        }
+        GoneKind::Terminal => {
+            let id: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM terminal WHERE cloud_id = ?1",
+                    params![cloud_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            id.map_or(Ok(ChangeOutcome::Skipped), |id| {
+                apply_removed(tx, &Removed::Terminal(TerminalId::new(id)))
+            })
+        }
+    }
 }
 
 fn apply_removed(tx: &Transaction<'_>, removed: &Removed) -> rusqlite::Result<ChangeOutcome> {
@@ -874,4 +1024,273 @@ fn seconds_to_time(seconds: Option<i64>) -> PortResult<Option<TimeMs>> {
     seconds
         .map(|value| u64_from_db(value, "thời gian").map(|secs| TimeMs(secs.saturating_mul(1000))))
         .transpose()
+}
+
+/// Mô tả ngắn một thay đổi để ghi nhật ký (không có mật khẩu hay dữ liệu cá nhân).
+fn change_label(change: &Change) -> &'static str {
+    match change {
+        Change::Terminal(_) => "máy chấm công",
+        Change::Pump(_) => "trụ",
+        Change::Sensor(_) => "cảm biến",
+        _ => "bản ghi danh mục",
+    }
+}
+
+// ---- nhật ký thay đổi từ server -------------------------------------------------------------------
+
+/// Trạng thái của một bản ghi TRƯỚC khi áp thay đổi: có sẵn chưa, và các giá trị để so ra "đã đổi gì".
+struct Before {
+    existed: bool,
+    /// Các trường so sánh: (tên trường, giá trị cũ).
+    fields: Vec<(&'static str, String)>,
+    /// Mã hiển thị của bản ghi đã có (dùng cho thay đổi xóa, vì server chỉ gửi mã bên server).
+    code: Option<String>,
+}
+
+fn text_of(value: rusqlite::types::Value) -> String {
+    match value {
+        rusqlite::types::Value::Null => String::new(),
+        rusqlite::types::Value::Integer(n) => n.to_string(),
+        rusqlite::types::Value::Real(n) => n.to_string(),
+        rusqlite::types::Value::Text(t) => t,
+        rusqlite::types::Value::Blob(_) => String::new(),
+    }
+}
+
+/// Đọc các cột `columns` của dòng khớp `sql` (một tham số), theo thứ tự cột.
+fn read_row(
+    tx: &Transaction<'_>,
+    sql: &str,
+    key: impl rusqlite::ToSql,
+    columns: usize,
+) -> rusqlite::Result<Option<Vec<String>>> {
+    tx.query_row(sql, [key], |row| {
+        (0..columns)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i).map(text_of))
+            .collect()
+    })
+    .optional()
+}
+
+fn describe_before(tx: &Transaction<'_>, change: &Change) -> rusqlite::Result<Option<Before>> {
+    let fields = |names: &[&'static str], row: Option<Vec<String>>| -> Before {
+        row.map_or(
+            Before {
+                existed: false,
+                fields: Vec::new(),
+                code: None,
+            },
+            |values| Before {
+                existed: true,
+                fields: names.iter().copied().zip(values).collect(),
+                code: None,
+            },
+        )
+    };
+    Ok(Some(match change {
+        Change::Party(record) => fields(
+            &["tên", "biển số", "trạng thái"],
+            read_row(
+                tx,
+                "SELECT name, COALESCE(plate, ''), status FROM party WHERE id = ?1",
+                record.person.id.0,
+                3,
+            )?,
+        ),
+        Change::Credential(record) => fields(
+            &["mã thẻ", "trạng thái"],
+            read_row(
+                tx,
+                "SELECT external_id, status FROM credential WHERE id = ?1",
+                record.id.0,
+                2,
+            )?,
+        ),
+        Change::Face(record) => fields(
+            &[],
+            read_row(
+                tx,
+                "SELECT version FROM face_image WHERE credential_id = ?1",
+                record.credential_id.0,
+                1,
+            )?,
+        ),
+        Change::Pump(record) => fields(
+            &["tên", "bật"],
+            read_row(
+                tx,
+                "SELECT name, enabled FROM pump WHERE id = ?1",
+                record.id.0,
+                2,
+            )?,
+        ),
+        Change::Sensor(record) => fields(
+            &["cổng COM", "serial"],
+            read_row(
+                tx,
+                "SELECT com_port, serial FROM sensor WHERE pump_id = ?1",
+                record.pump_id.0,
+                2,
+            )?,
+        ),
+        Change::Terminal(record) => fields(
+            &["địa chỉ", "cổng"],
+            read_row(
+                tx,
+                "SELECT host, port FROM terminal WHERE id = ?1",
+                record.id.as_str(),
+                2,
+            )?,
+        ),
+        Change::Removed(_) => return Ok(None),
+        Change::Gone { kind, cloud_id, .. } => {
+            let (sql, cols) = match kind {
+                GoneKind::Party => ("SELECT code FROM party WHERE cloud_id = ?1", 1),
+                GoneKind::Credential => {
+                    ("SELECT external_id FROM credential WHERE cloud_id = ?1", 1)
+                }
+                GoneKind::Pump => ("SELECT name FROM pump WHERE cloud_id = ?1", 1),
+                GoneKind::Sensor => ("SELECT com_port FROM sensor WHERE cloud_id = ?1", 1),
+                GoneKind::Terminal => ("SELECT host FROM terminal WHERE cloud_id = ?1", 1),
+            };
+            let row = read_row(tx, sql, cloud_id.as_str(), cols)?;
+            Before {
+                existed: row.is_some(),
+                fields: Vec::new(),
+                code: row.and_then(|v| v.into_iter().next()),
+            }
+        }
+    }))
+}
+
+/// Ghi ra nhật ký một dòng cho thay đổi vừa áp xong (không ghi dữ liệu nhạy cảm như mật khẩu).
+fn record_sync_log(change: &Change, before: &Before, now_ms: i64) {
+    let diff = |pairs: Vec<(&'static str, String)>| -> String {
+        before
+            .fields
+            .iter()
+            .zip(pairs)
+            .filter(|((_, old), (_, new))| old != new)
+            .map(|((name, old), (_, new))| format!("{name}: {old} thành {new}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let (entity, code, action, detail): (&str, String, &str, String) = match change {
+        Change::Party(r) => {
+            let kind = if r.person.kind == station_core::PartyKind::Vehicle {
+                "xe"
+            } else {
+                "người"
+            };
+            let new = vec![
+                ("tên", r.person.name.clone()),
+                ("biển số", r.plate.clone().unwrap_or_default()),
+                ("trạng thái", party_status_text(r.person.status).to_string()),
+            ];
+            (
+                kind,
+                r.person.code.clone(),
+                if before.existed { "sua" } else { "them" },
+                if before.existed {
+                    diff(new)
+                } else {
+                    r.person.name.clone()
+                },
+            )
+        }
+        Change::Credential(r) => {
+            let new = vec![
+                ("mã thẻ", r.external_id.clone()),
+                ("trạng thái", credential_status_text(r.status).to_string()),
+            ];
+            let kind = if r.method == station_core::Method::Face {
+                "mặt"
+            } else {
+                "thẻ"
+            };
+            (
+                kind,
+                r.external_id.clone(),
+                if before.existed { "sua" } else { "them" },
+                if before.existed {
+                    diff(new)
+                } else {
+                    String::new()
+                },
+            )
+        }
+        Change::Face(r) => (
+            "mặt",
+            format!("#{}", r.credential_id.0),
+            if before.existed { "sua" } else { "them" },
+            "ảnh khuôn mặt".to_string(),
+        ),
+        Change::Pump(r) => {
+            let new = vec![
+                ("tên", r.name.clone()),
+                ("bật", i64::from(r.enabled).to_string()),
+            ];
+            (
+                "trụ",
+                r.name.clone(),
+                if before.existed { "sua" } else { "them" },
+                if before.existed {
+                    diff(new)
+                } else {
+                    String::new()
+                },
+            )
+        }
+        Change::Sensor(r) => {
+            let new = vec![
+                ("cổng COM", r.com_port.clone()),
+                ("serial", r.serial.0.to_string()),
+            ];
+            (
+                "cảm biến",
+                r.com_port.clone(),
+                if before.existed { "sua" } else { "them" },
+                if before.existed {
+                    diff(new)
+                } else {
+                    String::new()
+                },
+            )
+        }
+        Change::Terminal(r) => {
+            let new = vec![("địa chỉ", r.host.clone()), ("cổng", r.port.to_string())];
+            (
+                "máy chấm công",
+                r.host.clone(),
+                if before.existed { "sua" } else { "them" },
+                if before.existed {
+                    diff(new)
+                } else {
+                    String::new()
+                },
+            )
+        }
+        Change::Removed(_) => return,
+        Change::Gone { kind, cloud_id, .. } => {
+            let entity = match kind {
+                GoneKind::Party => "người hoặc xe",
+                GoneKind::Credential => "thẻ",
+                GoneKind::Pump => "trụ",
+                GoneKind::Sensor => "cảm biến",
+                GoneKind::Terminal => "máy chấm công",
+            };
+            (
+                entity,
+                before.code.clone().unwrap_or_else(|| cloud_id.clone()),
+                "xoa",
+                "đã xóa trên server, gỡ khỏi máy chấm công".to_string(),
+            )
+        }
+    };
+    // Sửa mà không có gì khác (server chỉ tăng phiên bản): không ghi cho đỡ rối.
+    if action == "sua" && detail.is_empty() {
+        return;
+    }
+    // Không lưu vào DB: dịch vụ ghi ra nhật ký, dev-console đọc và hiện lên giao diện. Định dạng cố định để công cụ đọc được.
+    log::info!("thay đổi từ server | {now_ms} | {entity} | {code} | {action} | {detail}");
 }

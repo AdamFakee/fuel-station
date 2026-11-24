@@ -186,6 +186,7 @@ fn changes_come_in_the_order_the_local_database_needs() {
             Change::Credential(_) => "credential",
             Change::Face(_) => "face",
             Change::Removed(_) => "removed",
+            Change::Gone { .. } => "gone",
         })
         .collect();
     assert_eq!(

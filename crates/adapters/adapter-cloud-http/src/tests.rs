@@ -33,7 +33,8 @@ fn parties(changes: &[Change]) -> Vec<&station_ports::master_data_source::PartyR
             | Change::Pump(_)
             | Change::Sensor(_)
             | Change::Terminal(_)
-            | Change::Removed(_) => None,
+            | Change::Removed(_)
+            | Change::Gone { .. } => None,
         })
         .collect()
 }
@@ -48,7 +49,8 @@ fn credentials(changes: &[Change]) -> Vec<&station_ports::master_data_source::Cr
             | Change::Pump(_)
             | Change::Sensor(_)
             | Change::Terminal(_)
-            | Change::Removed(_) => None,
+            | Change::Removed(_)
+            | Change::Gone { .. } => None,
         })
         .collect()
 }
@@ -228,7 +230,8 @@ fn every_party_comes_before_its_credentials() {
             | Change::Pump(_)
             | Change::Sensor(_)
             | Change::Terminal(_)
-            | Change::Removed(_) => {}
+            | Change::Removed(_)
+            | Change::Gone { .. } => {}
         }
     }
 }

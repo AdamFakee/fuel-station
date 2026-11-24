@@ -435,3 +435,13 @@ fn never_includes_terminal_password_in_debug_output() {
         "secret-pass"
     );
 }
+
+/// trụ đã tắt không chạy nên thiếu máy chấm công cũng không làm cả cấu hình bị từ chối
+#[test]
+fn a_disabled_pump_does_not_need_a_complete_config() {
+    let mut broken = pump(2);
+    broken.enabled = false;
+    broken.terminal = None;
+
+    assert_eq!(validate(&[pump(1), broken]), Ok(()));
+}

@@ -132,9 +132,33 @@ pub enum Removed {
     Terminal(TerminalId),
 }
 
+/// Loại bản ghi đã bị xóa trên server (server chỉ nhắc lại mã bên server, không gửi dữ liệu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoneKind {
+    /// Tài xế hoặc xe: trạm đánh dấu ngưng hoạt động và gỡ khỏi máy chấm công.
+    Party,
+    /// Thẻ, mặt: trạm thu hồi và gỡ khỏi máy chấm công.
+    Credential,
+    /// Trụ.
+    Pump,
+    /// Cảm biến.
+    Sensor,
+    /// Máy chấm công.
+    Terminal,
+}
+
 /// Một thay đổi từ server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
+    /// Bản ghi bị xóa trên server, nhận ra bằng mã bên server (`cloud_id`).
+    Gone {
+        /// Loại bản ghi.
+        kind: GoneKind,
+        /// Mã bên server.
+        cloud_id: String,
+        /// Phiên bản ghi nhận lúc xóa.
+        version: u64,
+    },
     /// Người hoặc xe được thêm hoặc sửa (kể cả đổi trạng thái thành bị cấm).
     Party(PartyRecord),
     /// Credential được thêm hoặc sửa (kể cả thu hồi).

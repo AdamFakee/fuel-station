@@ -10,8 +10,8 @@ use station_core::{
     PortError, PortResult, PumpId, Secret, SensorSerial, TerminalId,
 };
 use station_ports::master_data_source::{
-    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, MasterDataSource, PartyRecord,
-    PullBatch, PumpRecord, SensorRecord, TerminalRecord,
+    Change, CredentialRecord, Cursor, FaceRecord, FaceSource, GoneKind, MasterDataSource,
+    PartyRecord, PullBatch, PumpRecord, SensorRecord, TerminalRecord,
 };
 
 use crate::http_common::{HttpSettings, agent, classify, parse_rfc3339, stable_id};
@@ -111,6 +111,7 @@ const fn change_rank(change: &Change) -> u8 {
         Change::Credential(_) => 4,
         Change::Face(_) => 5,
         Change::Removed(_) => 6,
+        Change::Gone { .. } => 7,
     }
 }
 
@@ -128,6 +129,25 @@ fn map_change(
     item: &ChangeItem,
     download_face: &dyn Fn(&str) -> PortResult<Vec<u8>>,
 ) -> PortResult<Vec<Change>> {
+    // Bản ghi bị xóa: server chỉ nhắc lại mã của nó. Trạm gỡ nó khỏi máy chấm công (người, xe, thẻ) hoặc khỏi cấu hình (trụ...).
+    if item.deleted {
+        let kind = match item.entity_type.as_str() {
+            "driver" | "vehicle" => Some(GoneKind::Party),
+            "credential" => Some(GoneKind::Credential),
+            "pump" => Some(GoneKind::Pump),
+            "pump_sensor" => Some(GoneKind::Sensor),
+            "access_terminal" => Some(GoneKind::Terminal),
+            _ => None,
+        };
+        return Ok(kind
+            .map(|kind| Change::Gone {
+                kind,
+                cloud_id: item.entity_id.clone(),
+                version: item.version,
+            })
+            .into_iter()
+            .collect());
+    }
     // Thay đổi không có dữ liệu mà không phải xóa là của trạm khác (server lọc theo trạm): bỏ qua.
     let Some(data) = item.data.as_ref().filter(|_| !item.deleted) else {
         return Ok(Vec::new());
@@ -258,7 +278,9 @@ fn map_change(
                 version,
             };
             let mut changes = vec![Change::Credential(record)];
+            // Thẻ mặt đã thu hồi thì không cần ảnh (ảnh có thể đã bị xóa trên server): chỉ tải ảnh của thẻ còn hiệu lực.
             if method == Method::Face
+                && text(data, "status") == Some("active")
                 && let Some(file_id) = text(data, "face_file_id")
             {
                 changes.push(Change::Face(FaceRecord {

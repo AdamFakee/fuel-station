@@ -399,7 +399,8 @@ impl WithVersion for Change {
             | Self::Pump(_)
             | Self::Sensor(_)
             | Self::Terminal(_)
-            | Self::Removed(_) => self,
+            | Self::Removed(_)
+            | Self::Gone { .. } => self,
         }
     }
 }

@@ -174,8 +174,22 @@ fn run() -> Result<(), String> {
         });
     }
 
+    // Công cụ điều khiển yêu cầu đồng bộ ngay (kéo danh mục, đẩy xuống máy chấm công, gửi giao dịch) bằng tệp `sync.flag`.
+    let sync_flag = config.data_dir.join("sync.flag");
+    let _ = std::fs::remove_file(&sync_flag);
+
     log::info!("bắt đầu chạy (Ctrl+C để dừng)");
-    service.run(&stop, config.step_interval());
+    let interval = config.step_interval();
+    while !stop.load(Ordering::Relaxed) {
+        if sync_flag.exists() {
+            let _ = std::fs::remove_file(&sync_flag);
+            log::info!("nhận lệnh đồng bộ ngay (sync.flag)");
+            service.sync_now();
+        }
+        service.step();
+        std::thread::sleep(interval);
+    }
+    service.shutdown();
     let _ = std::fs::remove_file(&pid_file);
     log::info!("đã dừng");
     Ok(())

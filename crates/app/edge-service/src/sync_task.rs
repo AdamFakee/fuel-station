@@ -325,6 +325,16 @@ impl SyncRunner {
                 }
                 Ok(())
             }
+            // Máy không tới được (tắt, mất mạng, quá thời gian chờ): lỗi của MÁY, không phải của bản ghi này.
+            // Không ghi lỗi hay đếm lần thử cho dòng, dòng vẫn `pending` để thử lại khi máy sống lại; nhờ vậy nhật ký
+            // kiểm toán không bao giờ báo một người hay xe "đẩy lỗi" chỉ vì máy đang tắt.
+            Err(error) if matches!(error.kind(), ErrorKind::Unavailable | ErrorKind::Timeout) => {
+                log::warn!(
+                    "đồng bộ: máy {} không kết nối được ({error}); giữ nguyên hàng chờ",
+                    terminal.as_str()
+                );
+                Err(error)
+            }
             Err(error) => {
                 let attempts = row.attempts.saturating_add(1);
                 let failure =
