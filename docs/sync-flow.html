@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow đồng bộ xuống máy chấm công</title>
+<style>
+  :root {
+    --primary: #1f4e79; --primary-hover: #1a3f62; --primary-dark: #16324d;
+    --soft: #e1ecf6; --softer: #f1f6fb; --line: #c3d9ec;
+    --bg: #f6f8f9; --card: #fff; --text: #0f172a; --muted: #64748b;
+    --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+    --bad: #b91c1c; --bad-bg: #fee2e2; --dead: #475569; --dead-bg: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--primary); color: #fff; padding: 22px 28px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; opacity: .85; }
+  nav { display: flex; gap: 4px; padding: 0 28px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; overflow-x: auto; }
+  nav button { border: 0; background: none; padding: 14px 16px; font: inherit; font-weight: 500; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+  nav button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 28px 60px; }
+  section.tab { display: none; }
+  section.tab.active { display: block; }
+  h2 { margin: 0 0 6px; font-size: 18px; color: var(--primary-dark); }
+  .lead { color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 320px; min-width: 0; }
+  button.btn { border: 1px solid var(--line); background: #fff; padding: 7px 14px; border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; color: var(--primary-dark); }
+  button.btn:hover { background: var(--softer); }
+  button.btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  button.btn.primary:hover { background: var(--primary-hover); }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.pending { background: var(--warn-bg); color: var(--warn); }
+  .pill.synced { background: var(--ok-bg); color: var(--ok); }
+  .pill.failed { background: var(--bad-bg); color: var(--bad); }
+  .pill.dead { background: var(--dead-bg); color: var(--dead); }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  code { background: var(--softer); padding: 1px 6px; border-radius: 5px; }
+  svg text { font-family: Inter, system-ui, sans-serif; }
+
+  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  ol.steps li { counter-increment: s; padding: 10px 12px 10px 46px; position: relative; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); color: var(--primary); font-weight: 700; display: grid; place-items: center; font-size: 12px; }
+  ol.steps li.active { background: var(--softer); border-color: var(--line); }
+  ol.steps li.active::before { background: var(--primary); color: #fff; }
+  ol.steps li b { display: block; }
+  ol.steps li span { color: var(--muted); font-size: 13px; }
+
+  .fsm-node { fill: #fff; stroke: var(--line); stroke-width: 2; transition: all .25s; }
+  .fsm-node.on { fill: var(--primary); stroke: var(--primary-dark); }
+  .fsm-node.dead.on { fill: var(--dead); }
+  .fsm-node.failed.on { fill: var(--bad); stroke: #7f1d1d; }
+  .fsm-label { font-weight: 600; font-size: 14px; fill: var(--primary-dark); pointer-events: none; }
+  .fsm-label.on { fill: #fff; }
+  .edge { stroke: #94a3b8; stroke-width: 1.6; fill: none; }
+  .edge-label { font-size: 11.5px; fill: var(--muted); }
+  .log { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 10px 12px; height: 230px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .log div { padding: 1px 0; }
+  .log .t { color: #7dd3fc; }
+  .log .w { color: #fca5a5; }
+  .log .o { color: #86efac; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-weight: 600; }
+  table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.t th { text-align: left; padding: 8px 10px; background: var(--softer); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid var(--line); }
+  table.t td { padding: 8px 10px; border-bottom: 1px solid #eef3f8; vertical-align: middle; }
+  table.t tr.cur td { background: #fff3c4; }
+
+  .flow { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .box { border: 2px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 14px; text-align: center; min-width: 200px; }
+  .box.dec { background: var(--softer); border-color: var(--primary); font-weight: 600; }
+  .box.ok { background: var(--ok-bg); border-color: #86efac; }
+  .box.warn { background: var(--warn-bg); border-color: #fcd34d; }
+  .box.bad { background: var(--bad-bg); border-color: #fca5a5; }
+  .box.dead { background: var(--dead-bg); border-color: #94a3b8; }
+  .arrow { color: #94a3b8; font-size: 18px; line-height: 1; }
+  .branches { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .branch { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 260px; }
+  .branch .tag { font-size: 12px; font-weight: 600; color: var(--muted); text-align: center; }
+  .phases { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+  .phase { padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+  .phase.up { background: var(--ok-bg); color: var(--ok); }
+  .phase.del { background: var(--bad-bg); color: var(--bad); }
+  .note { background: var(--warn-bg); border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; color: #78350f; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  label.inline { display: inline-flex; align-items: center; gap: 6px; }
+
+  .tip { background: var(--softer); border: 1px solid var(--line); border-left: 4px solid var(--primary); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+  .tip b.h { display: block; color: var(--primary-dark); margin-bottom: 2px; }
+  .tip.bad { background: var(--bad-bg); border-color: #fca5a5; border-left-color: var(--bad); }
+  .tip.bad b.h { color: var(--bad); }
+  .tip.ok { background: var(--ok-bg); border-color: #86efac; border-left-color: var(--ok); }
+  .tip.ok b.h { color: var(--ok); }
+  .tip.warn { background: var(--warn-bg); border-color: #fcd34d; border-left-color: var(--warn); }
+  .tip.warn b.h { color: var(--warn); }
+  table.t tr.consumed td { color: #94a3b8; }
+  table.t tr.next td { background: #e8f5e9; }
+  table.t tr.edge-mark td { border-bottom: 3px solid var(--primary); }
+  .tag-e { display: inline-block; background: var(--soft); color: var(--primary); border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--primary); transition: width .3s; }
+  input[type=range] { width: 260px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Flow đồng bộ danh mục xuống máy chấm công</h1>
+  <p>Edge-service: kéo từ server về SQLite, rồi đẩy xuống từng máy chấm công Hikvision (<code style="background:rgba(255,255,255,.15);color:#fff">sync_task.rs</code>)</p>
+</header>
+<nav id="nav">
+  <button data-tab="t1" class="active">1. Bức tranh tổng thể</button>
+  <button data-tab="t2">2. Máy trạng thái (FSM)</button>
+  <button data-tab="t3">3. Một dòng đẩy xuống máy</button>
+  <button data-tab="t4">4. Mô phỏng vòng đẩy</button>
+  <button data-tab="t5">5. Dòng terminal_sync</button>
+  <button data-tab="t6">6. Cursor &amp; sync_change_log</button>
+</nav>
+<main>
+
+<!-- ================= TAB 1 ================= -->
+<section class="tab active" id="t1">
+  <h2>Bức tranh tổng thể</h2>
+  <p class="lead">Mỗi 500 ms <code>EdgeService::step()</code> gọi <code>SyncRunner::tick()</code>. FSM quyết định có đến hạn chạy một chu kỳ (mặc định 60 giây) hay chưa. Một chu kỳ = <b>Pull</b> (server → SQLite) rồi <b>Push</b> (SQLite → máy chấm công).</p>
+  <div class="row">
+    <div style="flex: 2 1 560px">
+      <div class="card">
+        <svg id="overview" viewBox="0 0 960 350" width="100%">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker>
+          </defs>
+          <g id="n-server">
+            <rect x="30" y="110" width="200" height="130" rx="14" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="130" y="145" text-anchor="middle" font-weight="700" fill="#16324d" font-size="15">Server (Go backend)</text>
+            <text x="130" y="170" text-anchor="middle" fill="#64748b" font-size="12.5">GET /catalog/changes</text>
+            <text x="130" y="192" text-anchor="middle" fill="#64748b" font-size="12.5">người · xe · thẻ · ảnh mặt</text>
+            <text x="130" y="214" text-anchor="middle" fill="#64748b" font-size="12.5">trạm · trụ · máy chấm công</text>
+          </g>
+          <rect x="320" y="20" width="320" height="310" rx="16" fill="#f1f6fb" stroke="#1f4e79" stroke-width="2"/>
+          <text x="480" y="46" text-anchor="middle" font-weight="700" fill="#1f4e79" font-size="14">Edge-service (tại trạm)</text>
+          <g id="n-runner"><rect x="342" y="62" width="276" height="48" rx="10" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="480" y="82" text-anchor="middle" font-weight="600" fill="#16324d" font-size="13">SyncRunner + sync-fsm</text>
+            <text x="480" y="100" text-anchor="middle" fill="#64748b" font-size="11.5">điều phối, lùi lịch, thực thi Pull / Push</text></g>
+          <g id="n-db"><rect x="342" y="124" width="276" height="56" rx="10" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="480" y="146" text-anchor="middle" font-weight="600" fill="#16324d" font-size="13">SQLite (nguồn sự thật cục bộ)</text>
+            <text x="480" y="165" text-anchor="middle" fill="#64748b" font-size="11.5">party · credential · face_image · cursor</text></g>
+          <g id="n-ts"><rect x="342" y="194" width="276" height="56" rx="10" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="480" y="216" text-anchor="middle" font-weight="600" fill="#16324d" font-size="13">terminal_sync</text>
+            <text x="480" y="235" text-anchor="middle" fill="#64748b" font-size="11.5">mỗi (máy, bản ghi): pending · synced · failed · dead</text></g>
+          <g id="n-planner"><rect x="342" y="264" width="276" height="48" rx="10" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="480" y="284" text-anchor="middle" font-weight="600" fill="#16324d" font-size="13">sync-planner → command_for</text>
+            <text x="480" y="302" text-anchor="middle" fill="#64748b" font-size="11.5">sắp thứ tự an toàn, dựng lệnh ISAPI</text></g>
+          <g id="n-termA"><rect x="730" y="50" width="200" height="100" rx="14" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="830" y="86" text-anchor="middle" font-weight="700" fill="#16324d" font-size="15">Máy chấm công A</text>
+            <text x="830" y="110" text-anchor="middle" fill="#64748b" font-size="12.5">Hikvision · Trụ 01</text>
+            <text id="stA" x="830" y="132" text-anchor="middle" fill="#15803d" font-size="12.5" font-weight="600">online</text></g>
+          <g id="n-termB"><rect x="730" y="200" width="200" height="100" rx="14" fill="#fff" stroke="#c3d9ec" stroke-width="2"/>
+            <text x="830" y="236" text-anchor="middle" font-weight="700" fill="#16324d" font-size="15">Máy chấm công B</text>
+            <text x="830" y="260" text-anchor="middle" fill="#64748b" font-size="12.5">Hikvision · Trụ 02</text>
+            <text id="stB" x="830" y="282" text-anchor="middle" fill="#15803d" font-size="12.5" font-weight="600">online</text></g>
+          <path class="edge" style="marker-end:url(#arrow)" d="M232 160 L318 120"/>
+          <path class="edge" style="marker-end:url(#arrow)" d="M318 150 L232 195"/>
+          <path class="edge" style="marker-end:url(#arrow)" d="M642 90 L728 100"/>
+          <path class="edge" style="marker-end:url(#arrow)" d="M642 285 L728 250"/>
+          <text x="262" y="125" class="edge-label" text-anchor="middle">Pull</text>
+          <text x="672" y="82" class="edge-label" text-anchor="middle">Push</text>
+          <g id="packet" style="display:none"><circle r="9" fill="#1f4e79"/><text id="packet-text" y="-14" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1f4e79"></text></g>
+          <g id="xmark" style="display:none"><text font-size="26" font-weight="700" fill="#b91c1c" text-anchor="middle">✕</text></g>
+        </svg>
+        <div class="controls">
+          <button class="btn primary" id="ov-play">▶ Phát tự động</button>
+          <button class="btn" id="ov-prev">← Bước trước</button>
+          <button class="btn" id="ov-next">Bước sau →</button>
+          <label class="inline"><input type="checkbox" id="ov-offB"> Máy B đang tắt</label>
+        </div>
+        <div class="legend"><span>● gói tin đang di chuyển</span><span>✕ máy không liên lạc được (Unavailable / Timeout)</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="card"><ol class="steps" id="ov-steps"></ol></div>
+    </div>
+  </div>
+  <div class="note"><b>Điểm cần nhớ:</b> kéo và đẩy tách rời nhau. Pull chỉ ghi vào SQLite và đánh dấu <code>pending</code> trong <code>terminal_sync</code>; việc nói chuyện với máy chấm công chỉ xảy ra ở Push. Nhờ vậy máy chấm công tắt không làm mất thay đổi: dòng vẫn <code>pending</code> và được đẩy khi máy sống lại.</div>
+</section>
+
+<!-- ================= TAB 2 ================= -->
+<section class="tab" id="t2">
+  <h2>Máy trạng thái <code>sync-fsm</code></h2>
+  <p class="lead">FSM không gọi server hay máy chấm công, chỉ ra lệnh <code>Pull</code> / <code>Push</code> cho vỏ ngoài và nhận kết quả bằng Event. Bấm Event bên dưới, hoặc bật tự chạy để xem lùi lịch (backoff) hoạt động trên đồng hồ ảo.</p>
+  <div class="row">
+    <div style="flex: 2 1 600px">
+      <div class="card">
+        <svg id="fsm" viewBox="0 0 820 330" width="100%">
+          <defs>
+            <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker>
+          </defs>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M110 70 L188 70"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M270 70 L358 70"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M440 70 L528 70"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M590 43 C590 -5 230 -5 230 43"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M225 97 L275 213"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M405 97 L370 213"/>
+          <path class="edge" style="marker-end:url(#arrow2);stroke-dasharray:5 4" d="M300 213 C300 160 270 130 255 97"/>
+          <path class="edge" style="marker-end:url(#arrow2)" d="M412 255 L558 255"/>
+          <path class="edge" style="marker-end:url(#arrow2);stroke-dasharray:5 4" d="M620 213 C620 150 330 150 250 97"/>
+          <text class="edge-label" x="149" y="62" text-anchor="middle">Tick</text>
+          <text class="edge-label" x="314" y="62" text-anchor="middle">Pulled</text>
+          <text class="edge-label" x="484" y="62" text-anchor="middle">Applied</text>
+          <text class="edge-label" x="410" y="14" text-anchor="middle">Tick đến hạn (60 s) hoặc SyncNow</text>
+          <text class="edge-label" x="236" y="170" text-anchor="end">PullFailed</text>
+          <text class="edge-label" x="395" y="170">ApplyFailed</text>
+          <text class="edge-label" x="285" y="135" text-anchor="end" style="fill:#1f4e79">Tick đến hạn: thử lại</text>
+          <text class="edge-label" x="485" y="247" text-anchor="middle">lỗi lần thứ 8</text>
+          <text class="edge-label" x="500" y="150" text-anchor="middle" style="fill:#1f4e79">SyncNow</text>
+          <g id="s-Idle"><rect class="fsm-node" x="30" y="45" width="80" height="50" rx="12"/><text class="fsm-label" x="70" y="75" text-anchor="middle">Idle</text></g>
+          <g id="s-Pulling"><rect class="fsm-node" x="190" y="45" width="80" height="50" rx="12"/><text class="fsm-label" x="230" y="75" text-anchor="middle">Pulling</text></g>
+          <g id="s-Pushing"><rect class="fsm-node" x="360" y="45" width="80" height="50" rx="12"/><text class="fsm-label" x="400" y="75" text-anchor="middle">Pushing</text></g>
+          <g id="s-Synced"><rect class="fsm-node" x="530" y="45" width="120" height="50" rx="12"/><text class="fsm-label" x="590" y="75" text-anchor="middle">Synced</text></g>
+          <g id="s-Failed"><rect class="fsm-node failed" x="260" y="215" width="150" height="80" rx="12"/><text class="fsm-label" x="335" y="248" text-anchor="middle">Failed</text><text id="failed-sub" x="335" y="270" text-anchor="middle" font-size="11.5" fill="#64748b">stage · attempt</text></g>
+          <g id="s-Dead"><rect class="fsm-node dead" x="560" y="215" width="120" height="80" rx="12"/><text class="fsm-label" x="620" y="248" text-anchor="middle">Dead</text><text id="dead-sub" x="620" y="270" text-anchor="middle" font-size="11.5" fill="#64748b">chờ SyncNow</text></g>
+        </svg>
+        <div class="controls">
+          <button class="btn" data-ev="Tick">Tick</button>
+          <button class="btn" data-ev="SyncNow">SyncNow</button>
+          <button class="btn" data-ev="Pulled">Pulled ✓</button>
+          <button class="btn" data-ev="PullFailed">PullFailed ✕</button>
+          <button class="btn" data-ev="Applied">Applied ✓</button>
+          <button class="btn" data-ev="ApplyFailed">ApplyFailed ✕</button>
+        </div>
+        <div class="controls">
+          <button class="btn" id="adv5">⏩ +5 giây</button>
+          <button class="btn" id="adv60">⏩ +60 giây</button>
+          <button class="btn primary" id="fsm-auto">▶ Tự chạy</button>
+          <select id="fsm-speed"><option value="1">1×</option><option value="5">5×</option><option value="20" selected>20×</option></select>
+          <button class="btn" id="fsm-reset">Đặt lại</button>
+        </div>
+        <div class="controls">
+          <label class="inline"><input type="checkbox" id="srvDown"> Server không liên lạc được</label>
+          <label class="inline"><input type="checkbox" id="termDown"> Có máy chấm công đang tắt</label>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <dl class="kv">
+          <dt>Giờ ảo</dt><dd id="k-now">0 s</dd>
+          <dt>Trạng thái</dt><dd id="k-state">Idle</dd>
+          <dt>Số lần lỗi liên tiếp</dt><dd id="k-att">0</dd>
+          <dt>Mốc hành động kế</dt><dd id="k-next">—</dd>
+        </dl>
+        <div style="margin-top:10px"><b style="font-size:13px">Lịch lùi (backoff)</b>
+          <table class="t" style="margin-top:6px"><thead><tr><th>Lần lỗi</th><th>Chờ</th><th>Tổng</th></tr></thead><tbody id="bo"></tbody></table></div>
+      </div>
+      <div class="card"><b style="font-size:13px">Nhật ký</b><div class="log" id="fsm-log" style="margin-top:8px"></div></div>
+    </div>
+  </div>
+  <div class="note"><b>Lưu ý vận hành:</b> máy chấm công tắt làm bước Push báo <code>ApplyFailed</code> cả vòng. Sau 8 lần lỗi liên tiếp (khoảng 10 phút theo lịch lùi) FSM sang <b>Dead</b>: dừng tự chạy, <u>kể cả bước Pull từ server</u>, cho tới khi có <code>SyncNow</code> (sync.flag từ dev-console, hoặc dịch vụ phát hiện cấu hình trạm đổi). Hãy thử: bật "Có máy chấm công đang tắt", bấm Tự chạy 20× và xem.</div>
+</section>
+
+<!-- ================= TAB 3 ================= -->
+<section class="tab" id="t3">
+  <h2>Một dòng <code>terminal_sync</code> được đẩy xuống máy thế nào</h2>
+  <p class="lead">Mỗi vòng Push: đọc các dòng đến hạn → gom theo máy → <code>sync-planner</code> sắp lệnh → với từng lệnh chạy <code>send_row</code>.</p>
+  <div class="card">
+    <b>Thứ tự lệnh trong một máy</b> (hàm thuần <code>plan</code>, phase nhỏ làm trước)
+    <div class="phases">
+      <span class="phase up">0 Thêm người</span> → <span class="phase up">1 Thêm thẻ</span> → <span class="phase up">2 Thêm mặt</span> → <span class="phase del">3 Xóa mặt</span> → <span class="phase del">4 Xóa thẻ</span> → <span class="phase del">5 Xóa người</span>
+    </div>
+    <p class="lead" style="margin:0">Máy phải có người trước rồi mới nhận thẻ và mặt; xóa thì ngược lại để không để thẻ mồ côi. Máy mới (chưa đẩy gì) nhận <b>toàn bộ</b> danh mục. Xóa thứ máy chưa từng có thì bỏ qua.</p>
+  </div>
+  <div class="card">
+    <b>Cây quyết định của <code>send_row</code></b>
+    <div class="flow" style="margin-top:12px">
+      <div class="box">Lấy dòng kế trong kế hoạch của máy</div>
+      <div class="arrow">↓</div>
+      <div class="box">Máy đã bị đánh dấu <b>offline</b> trong vòng này?</div>
+      <div class="branches">
+        <div class="branch"><span class="tag">có</span><div class="box warn">Bỏ qua, giữ nguyên <code>pending</code></div></div>
+        <div class="branch"><span class="tag">chưa</span>
+          <div class="arrow">↓</div>
+          <div class="box dec"><code>command_for(row)</code></div>
+          <div class="branches">
+            <div class="branch"><span class="tag">None (vd. mặt chưa có ảnh)</span><div class="box warn">Để dòng lại, không tính lỗi</div></div>
+            <div class="branch"><span class="tag">Some(lệnh)</span><div class="arrow">↓</div><div class="box dec"><code>admin.apply(máy, lệnh)</code> (ISAPI)</div>
+              <div class="branches">
+                <div class="branch"><span class="tag">Ok</span><div class="box ok"><code>mark_synced</code><br>pushed_version = version, attempts = 0</div></div>
+                <div class="branch"><span class="tag">Unavailable / Timeout</span><div class="box warn">Lỗi của <b>MÁY</b>, không phải bản ghi: giữ <code>pending</code>, không đếm lần thử, <b>bỏ qua phần còn lại của máy này</b>, máy khác vẫn được đẩy</div></div>
+                <div class="branch"><span class="tag">Lỗi khác</span><div class="arrow">↓</div><div class="box dec">attempts + 1<br>retryable và attempts &lt; 8?</div>
+                  <div class="branches">
+                    <div class="branch"><span class="tag">có</span><div class="box bad"><code>failed</code>, <code>next_attempt_at</code> = now + backoff</div></div>
+                    <div class="branch"><span class="tag">không (vd. máy từ chối Rejected)</span><div class="box dead"><code>dead</code> (cảnh báo, giữ lại)</div></div>
+                  </div></div>
+              </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card"><b>Vì sao Unavailable không đếm lỗi?</b><p style="margin:6px 0 0">Nếu ghi lỗi vào từng người khi máy tắt, nhật ký kiểm toán sẽ báo "đẩy lỗi" cho cả danh sách chỉ vì máy mất điện. Thay vào đó dòng vẫn <code>pending</code>; chỉ cả vòng báo <code>ApplyFailed</code> để FSM lùi lịch.</p></div>
+    <div class="card"><b>Rejected thì dead ngay</b><p style="margin:6px 0 0">Máy từ chối lệnh (ví dụ ảnh mặt không đạt chất lượng) thì gửi lại y nguyên vẫn bị từ chối, nên dòng sang <code>dead</code> luôn. Sửa dữ liệu (phiên bản mới) hoặc dùng <code>requeue_dead_sync</code> để đẩy lại.</p></div>
+  </div>
+</section>
+
+<!-- ================= TAB 4 ================= -->
+<section class="tab" id="t4">
+  <h2>Mô phỏng một vòng Push</h2>
+  <p class="lead">Danh mục cục bộ có 8 mục. Chọn tình trạng từng máy rồi chạy một vòng. Dòng đã <code>synced</code>, <code>dead</code> hoặc chưa đến <code>next_attempt_at</code> thì không được đọc (<code>pending_sync</code>). Tua giờ ảo để xem dòng <code>failed</code> được thử lại.</p>
+  <div class="card">
+    <div class="controls">
+      <label class="inline">Máy A:
+        <select id="modeA"><option value="online">online</option><option value="offline">tắt (Unavailable)</option><option value="reject">từ chối ảnh mặt (Rejected)</option><option value="flaky">lỗi tạm thời (retryable)</option></select></label>
+      <label class="inline">Máy B:
+        <select id="modeB"><option value="online">online</option><option value="offline" selected>tắt (Unavailable)</option><option value="reject">từ chối ảnh mặt (Rejected)</option><option value="flaky">lỗi tạm thời (retryable)</option></select></label>
+      <button class="btn primary" id="sim-run">▶ Chạy một vòng Push</button>
+      <button class="btn" id="sim-t10">⏩ +10 giây</button>
+      <button class="btn" id="sim-t60">⏩ +60 giây</button>
+      <button class="btn" id="sim-reset">Đặt lại</button>
+      <span class="mono" id="sim-now" style="margin-left:auto">giờ ảo: 0 s</span>
+    </div>
+    <div id="sim-result" class="lead" style="margin:6px 0 0"></div>
+  </div>
+  <div class="row">
+    <div class="card"><b>Máy A</b><table class="t" style="margin-top:8px"><thead><tr><th>Bản ghi</th><th>Việc</th><th>Phiên bản</th><th>Trạng thái</th></tr></thead><tbody id="simA"></tbody></table></div>
+    <div class="card"><b>Máy B</b><table class="t" style="margin-top:8px"><thead><tr><th>Bản ghi</th><th>Việc</th><th>Phiên bản</th><th>Trạng thái</th></tr></thead><tbody id="simB"></tbody></table></div>
+  </div>
+  <div class="card"><b style="font-size:13px">Nhật ký vòng Push</b><div class="log" id="sim-log" style="margin-top:8px;height:200px"></div></div>
+</section>
+
+<!-- ================= TAB 5 ================= -->
+<section class="tab" id="t5">
+  <h2>Dòng <code>terminal_sync</code>: sinh ra và chuyển trạng thái</h2>
+  <p class="lead">Khóa là (<code>terminal_id</code>, <code>kind</code>, <code>ref_id</code>). <code>desired_version</code> là bản mong muốn trong danh mục cục bộ; <code>pushed_version</code> là bản máy đã nhận (0 = chưa từng).</p>
+  <div class="row">
+    <div class="card">
+      <b>Khi nào có dòng pending</b>
+      <table class="t" style="margin-top:8px"><thead><tr><th>Sự kiện khi Pull áp vào SQLite</th><th>Dòng sinh ra</th></tr></thead><tbody>
+        <tr><td>Người hoặc xe đổi (tên, hiệu lực...)</td><td>1 dòng <code>party</code> cho <b>mọi máy</b></td></tr>
+        <tr><td>Người <code>active</code> ↔ <code>blocked/inactive</code></td><td>Dòng người + dòng mọi thẻ, mặt của người đó (Upsert ↔ Delete)</td></tr>
+        <tr><td>Thẻ NFC hoặc khuôn mặt đổi (credential)</td><td>1 dòng <code>credential</code> cho mọi máy</td></tr>
+        <tr><td>Ảnh mặt mới (face_image)</td><td>Dòng <code>credential</code> của mặt đó: dựng lại lệnh ảnh</td></tr>
+        <tr><td>Thu hồi thẻ, xóa người trên server</td><td>Gone: đánh dấu <code>revoked/inactive</code> (giữ lịch sử) rồi dòng Delete</td></tr>
+        <tr><td><b>Máy chấm công mới</b> được thêm</td><td>Dòng cho <b>toàn bộ</b> party và credential (thẻ, mặt) đang có</td></tr>
+      </tbody></table>
+      <p class="lead" style="margin:8px 0 0">Vân tay chưa đẩy xuống máy được nên không có dòng. Mọi thứ trong <code>apply</code> nằm trong <b>một giao dịch</b> cùng việc dời cursor: lỗi giữa chừng thì không có gì được ghi.</p>
+    </div>
+    <div class="card">
+      <b>Đường chuyển trạng thái (trigger giữ luật)</b>
+      <svg viewBox="0 0 440 270" width="100%" style="margin-top:6px">
+        <defs><marker id="arrow3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker></defs>
+        <g><rect x="20" y="30" width="110" height="46" rx="10" fill="#fef3c7" stroke="#fcd34d" stroke-width="2"/><text x="75" y="58" text-anchor="middle" font-weight="700" fill="#b45309">pending</text></g>
+        <g><rect x="300" y="30" width="110" height="46" rx="10" fill="#dcfce7" stroke="#86efac" stroke-width="2"/><text x="355" y="58" text-anchor="middle" font-weight="700" fill="#15803d">synced</text></g>
+        <g><rect x="20" y="170" width="110" height="46" rx="10" fill="#fee2e2" stroke="#fca5a5" stroke-width="2"/><text x="75" y="198" text-anchor="middle" font-weight="700" fill="#b91c1c">failed</text></g>
+        <g><rect x="300" y="170" width="110" height="46" rx="10" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/><text x="355" y="198" text-anchor="middle" font-weight="700" fill="#475569">dead</text></g>
+        <path class="edge" style="marker-end:url(#arrow3)" d="M132 45 L298 45"/><text class="edge-label" x="215" y="38" text-anchor="middle">mark_synced</text>
+        <path class="edge" style="marker-end:url(#arrow3)" d="M298 66 L132 66"/><text class="edge-label" x="215" y="84" text-anchor="middle">Pull có bản mới hơn</text>
+        <path class="edge" style="marker-end:url(#arrow3)" d="M55 78 L55 168"/><text class="edge-label" x="48" y="125" text-anchor="end">gửi lỗi</text>
+        <path class="edge" style="marker-end:url(#arrow3)" d="M95 168 L95 78"/><text class="edge-label" x="102" y="125">đến hạn thử lại</text>
+        <path class="edge" style="marker-end:url(#arrow3)" d="M132 193 L298 193"/><text class="edge-label" x="215" y="186" text-anchor="middle">Rejected / quá 8 lần</text>
+        <path class="edge" style="marker-end:url(#arrow3);stroke-dasharray:5 4" d="M330 168 C330 120 160 120 120 78"/><text class="edge-label" x="265" y="118" text-anchor="middle">requeue_dead_sync</text>
+        <text x="20" y="250" class="edge-label">pending → dead và failed → synced bị cấm: phải đi qua failed hoặc pending.</text>
+      </svg>
+      <p class="lead" style="margin:8px 0 0"><code>mark_synced</code>: nếu bản ghi đã đổi tiếp trong lúc đẩy (<code>desired</code> cao hơn bản vừa đẩy) thì dòng vẫn <code>pending</code> để đẩy lại.</p>
+    </div>
+  </div>
+  <div class="card">
+    <b>Lệnh xuống máy Hikvision (ISAPI)</b>
+    <table class="t" style="margin-top:8px"><thead><tr><th>Lệnh</th><th>Endpoint</th></tr></thead><tbody>
+      <tr><td>UpsertPerson</td><td class="mono">PUT /ISAPI/AccessControl/UserInfo/SetUp?format=json</td></tr>
+      <tr><td>DeletePerson</td><td class="mono">PUT /ISAPI/AccessControl/UserInfo/Delete?format=json</td></tr>
+      <tr><td>UpsertCard</td><td class="mono">PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json</td></tr>
+      <tr><td>DeleteCard</td><td class="mono">PUT /ISAPI/AccessControl/CardInfo/Delete?format=json</td></tr>
+      <tr><td>UpsertFace</td><td class="mono">PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json (multipart: JSON + ảnh JPEG)</td></tr>
+      <tr><td>DeleteFace</td><td class="mono">PUT /ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&amp;FDID=1&amp;faceLibType=blackFD</td></tr>
+    </tbody></table>
+  </div>
+</section>
+
+
+<!-- ================= TAB 6 ================= -->
+<section class="tab" id="t6">
+  <h2>Cursor và bảng <code>sync_change_log</code></h2>
+  <p class="lead">Chương này giải thích Edge biết "đã kéo tới đâu" bằng cách nào, bảng nhật ký thay đổi trên server có gì, và vì sao so sánh bằng số phiên bản chắc hơn so sánh bằng mốc giờ.</p>
+
+  <div class="card">
+    <b>1. Cursor nghĩa là gì</b>
+    <div class="tip"><b class="h">Ghi chú</b>
+      Cursor <b>không phải thời gian</b>. Nó là <code>seq</code> của dòng cuối cùng trong <code>sync_change_log</code> mà Edge đã nhận và áp xong.
+      Edge lưu trong bảng SQLite <code>sync_cursor</code> (<code>source = 'cloud'</code>, <code>cursor = '202'</code>, <code>updated_at</code> = mili giây UTC lúc ghi).
+      Với Edge nó là <b>chuỗi mờ</b> (<code>Cursor(String)</code>): chỉ lưu và gửi lại nguyên văn; chỉ server hiểu nội dung.
+    </div>
+    <p class="lead" style="margin:0 0 8px">Mô phỏng: bảng dưới là nhật ký trên server. Mỗi lần bấm "Pull một lô" Edge hỏi <code>GET /catalog/changes?cursor=…</code> và nhận tối đa 4 dòng (thật ra server trả tối đa 100). Cursor chỉ dời khi lô được áp xong.</p>
+    <div class="controls">
+      <button class="btn primary" id="cur-pull">▶ Pull một lô (limit 4)</button>
+      <button class="btn" id="cur-fail">✕ Lô lỗi giữa chừng (giả lập)</button>
+      <button class="btn" id="cur-new">＋ Server có thêm thay đổi</button>
+      <button class="btn" id="cur-reset">Đặt lại</button>
+      <span class="mono" style="margin-left:auto">cursor Edge = <b id="cur-val">198</b> · server seq lớn nhất = <b id="cur-max">210</b></span>
+    </div>
+    <div class="bar" style="margin:6px 0 10px"><i id="cur-bar" style="width:0%"></i></div>
+    <table class="t"><thead><tr><th>seq</th><th>entity_type</th><th>entity_id</th><th>version</th><th>deleted</th><th>Với Edge</th></tr></thead><tbody id="cur-rows"></tbody></table>
+    <div id="cur-msg" class="lead" style="margin:10px 0 0"></div>
+    <div class="tip ok"><b class="h">Vì sao không sót thay đổi</b>
+      <code>apply</code> ghi danh mục, đặt các dòng <code>terminal_sync</code> về pending và dời cursor trong <b>cùng một giao dịch</b>. Lỗi giữa chừng thì không có gì được ghi, cursor đứng yên, lần sau kéo lại đúng lô đó. Áp một bản ghi hai lần cũng vô hại vì có chặn theo <code>version</code>.
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <b>2. Cấu trúc bảng <code>station.sync_change_log</code></b>
+      <table class="t" style="margin-top:8px"><thead><tr><th>Cột</th><th>Kiểu</th><th>Ý nghĩa</th></tr></thead><tbody>
+        <tr><td class="mono">seq</td><td class="mono">bigint, identity, PK</td><td>Số thứ tự thay đổi. <b>Chính là cursor.</b></td></tr>
+        <tr><td class="mono">tenant_id</td><td class="mono">uuid</td><td>Công ty sở hữu; server luôn lọc theo cột này.</td></tr>
+        <tr><td class="mono">entity_type</td><td class="mono">text (6 giá trị)</td><td>Loại bản ghi đã đổi.</td></tr>
+        <tr><td class="mono">entity_id</td><td class="mono">uuid</td><td>Id bản ghi đã đổi.</td></tr>
+        <tr><td class="mono">version</td><td class="mono">bigint</td><td>Phiên bản của bản ghi sau khi đổi.</td></tr>
+        <tr><td class="mono">deleted</td><td class="mono">boolean, mặc định false</td><td>true nếu thay đổi này là xóa.</td></tr>
+        <tr><td class="mono">changed_at</td><td class="mono">timestamptz, mặc định now()</td><td>Lúc đổi (UTC).</td></tr>
+      </tbody></table>
+      <p class="lead" style="margin:10px 0 0"><b>Chỉ mục:</b> <code>sync_change_log_pkey</code> (seq); <code>ix_sync_change_log_tenant</code> (tenant_id, seq) phục vụ truy vấn <code>WHERE tenant_id = ? AND seq &gt; ?</code>; <code>ix_sync_change_log_entity</code> (entity_type, entity_id).</p>
+      <div class="tip"><b class="h">Ghi chú</b>Bảng chỉ lưu <b>cái gì đã đổi, ở phiên bản nào</b>, không lưu nội dung. Khi trả cho Edge, server mới đọc dữ liệu hiện tại của bản ghi (với dòng không phải xóa) để gửi kèm. Mỗi lần đổi sinh một dòng mới, bảng lớn dần theo thời gian (chưa có cơ chế dọn).</div>
+    </div>
+    <div class="card">
+      <b>3. Những loại nào được theo dõi</b>
+      <table class="t" style="margin-top:8px"><thead><tr><th>Nhóm</th><th>entity_type</th><th>Edge dùng để</th></tr></thead><tbody>
+        <tr><td rowspan="3"><span class="pill synced">Người dùng máy chấm công</span></td><td class="mono">driver</td><td>tạo "người" cho tài xế</td></tr>
+        <tr><td class="mono">vehicle</td><td>tạo "người" cho xe</td></tr>
+        <tr><td class="mono">credential</td><td>thẻ NFC và khuôn mặt (ảnh mặt đi kèm trong dữ liệu credential)</td></tr>
+        <tr><td rowspan="3"><span class="pill pending">Cấu hình trạm</span></td><td class="mono">pump</td><td>trụ bơm Edge phải điều khiển</td></tr>
+        <tr><td class="mono">pump_sensor</td><td>cảm biến của trụ</td></tr>
+        <tr><td class="mono">access_terminal</td><td>địa chỉ, tài khoản của máy chấm công để biết đẩy xuống máy nào</td></tr>
+      </tbody></table>
+      <p class="lead" style="margin:10px 0 0">Mỗi bảng gốc có một trigger ghi vào nhật ký: <code>trg_sync_driver</code>, <code>trg_sync_vehicle</code>, <code>trg_sync_credential</code>, <code>trg_sync_pump</code>, <code>trg_sync_pump_sensor</code>, <code>trg_sync_access_terminal</code>. Ứng dụng không tự ghi nên không thể quên.</p>
+      <div class="tip warn"><b class="h">Không được đồng bộ</b>Trạm xăng (branch), bể, nhiên liệu, phiếu nhập, phiếu xuất, tài khoản người dùng, vai trò. Edge không cần chúng để chạy trụ và chấm công; đổi các thứ này trên admin không sinh dòng nào.</div>
+      <div class="tip"><b class="h">Ghi chú</b>Xóa mềm cũng sinh dòng (<code>deleted = true</code>). Edge nhận dòng đó rồi chuyển người sang <code>inactive</code> và thẻ sang <code>revoked</code> để gỡ khỏi máy chấm công (giữ lại lịch sử phiên).</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <b>4. Vì sao so sánh bằng <code>version</code>, không bằng mốc giờ (<code>sync_at</code> vs <code>updated_at</code>)</b>
+    <div class="row" style="margin-top:8px">
+      <div>
+        <div class="tip ok"><b class="h">Đang dùng (chắc)</b>
+          <ul style="margin:4px 0 0 18px;padding:0">
+            <li>Kéo từ server: <code>seq</code> làm cursor.</li>
+            <li>Bản nào mới hơn: <code>version</code>; <code>apply</code> bỏ qua bản bằng hoặc cũ hơn.</li>
+            <li>Máy chấm công đã nhận bản mới nhất chưa: <code>pushed_version</code> so với <code>desired_version</code>.</li>
+          </ul>
+          Đây đều là <b>bộ đếm do một nơi cấp</b> (database server), không phụ thuộc đồng hồ máy nào.
+        </div>
+        <div class="tip bad"><b class="h">Vì sao mốc giờ kém, kể cả khi dùng UTC</b>
+          UTC chỉ sửa lệch <b>múi giờ</b>, không sửa lệch <b>đồng hồ</b>:
+          <ol style="margin:4px 0 0 18px;padding:0">
+            <li>Đồng hồ máy tại trạm có thể nhanh hoặc chậm vài giây đến vài phút (không bật NTP, pin CMOS yếu, ai đó chỉnh tay).</li>
+            <li>Hai thay đổi cùng một giao dịch có cùng <code>now()</code> nên cùng mốc dù khác nhau.</li>
+            <li>Giao dịch bắt đầu 10:00:00 nhưng commit lúc 10:00:05 vẫn mang mốc 10:00:00, dễ bị bỏ sót nếu bên đọc đã chốt mốc muộn hơn.</li>
+            <li>Đồng hồ nhảy lùi (NTP chỉnh giờ, đổi giờ tay) làm "mới hơn" thành "cũ hơn".</li>
+          </ol>
+        </div>
+      </div>
+      <div>
+        <p class="lead" style="margin:0 0 6px"><b>Thử:</b> Edge đồng bộ lúc server là 10:00:00; 3 giây sau có người sửa tài xế. Kéo thanh để chỉnh đồng hồ Edge <b>nhanh</b> bao nhiêu giây.</p>
+        <label class="inline">Đồng hồ Edge nhanh hơn server: <input type="range" id="skew" min="0" max="10" value="0"> <b id="skew-val">0 s</b></label>
+        <table class="t" style="margin-top:10px"><tbody id="skew-rows"></tbody></table>
+        <div id="skew-verdict" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <b>5. Ghi chú về mốc giờ trong hệ thống</b>
+    <table class="t" style="margin-top:8px"><thead><tr><th>Giá trị</th><th>Đơn vị, múi giờ</th><th>Dùng để</th></tr></thead><tbody>
+      <tr><td class="mono">sync_cursor.updated_at<br>terminal_sync.updated_at<br>terminal_sync.next_attempt_at</td><td>mili giây từ 1970, <b>UTC</b>, lấy từ <code>SystemClock</code> của Edge</td><td>hiển thị cho người xem và hẹn giờ thử lại trên <b>cùng một đồng hồ</b>, không dùng để so với giờ của server</td></tr>
+      <tr><td class="mono">sync_change_log.changed_at</td><td><code>timestamptz</code> (lưu UTC, hiển thị theo múi giờ phiên)</td><td>chỉ để tra cứu, không quyết định đồng bộ</td></tr>
+      <tr><td class="mono">cursor, version</td><td>số nguyên, không phải giờ</td><td><b>quyết định</b> kéo gì, đẩy gì, đã đồng bộ chưa</td></tr>
+    </tbody></table>
+    <div class="tip warn"><b class="h">Điểm yếu nhỏ còn lại: <code>seq</code> đến muộn</b>
+      Nếu giao dịch A lấy <code>seq</code> 203 nhưng commit chậm hơn giao dịch B lấy 204, Edge có thể kéo thấy 204 trước rồi đặt cursor 204 và bỏ sót 203. Với trạm xăng thay đổi do người thao tác nên rất thưa, rủi ro thấp; <code>version</code> ở bước áp vẫn chặn dữ liệu lùi.
+      Nếu muốn chặt hơn: server chỉ trả các dòng đã "lắng" (ví dụ <code>changed_at</code> cách hiện tại vài giây), hoặc mỗi lần kéo lùi cursor một khoảng nhỏ (áp lại bản ghi cũ vô hại nhờ chặn theo <code>version</code>).
+    </div>
+    <div class="tip warn"><b class="h">Lưu ý vận hành đã nêu ở tab 2</b>
+      Máy chấm công tắt khiến bước Push báo lỗi cả vòng; 8 lần lỗi liên tiếp (khoảng 10 phút) thì FSM sang <b>Dead</b> và dừng luôn bước Pull cho tới khi có <code>SyncNow</code>. Khi đó cursor đứng yên và server có thể đã có hàng trăm thay đổi chưa kéo (ví dụ cursor 202, server đã ở 532).
+    </div>
+  </div>
+</section>
+
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// ============ tab ============
+const tabs = document.querySelectorAll('#nav button');
+tabs.forEach(b => b.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === b.dataset.tab));
+  if (b.dataset.tab !== 't1') ovStop();
+  if (b.dataset.tab !== 't2') fsmAutoStop();
+}));
+
+// ============ TAB 1: tổng thể ============
+const P = { runner:[480,86], server:[230,150], serverIn:[232,195], db:[480,152], ts:[480,222], planner:[480,288], termA:[728,100], termB:[728,250], edgeOut:[642,90], edgeOutB:[642,285] };
+const STEPS = [
+  { title: 'Đến hạn: Tick hoặc SyncNow', text: 'EdgeService::step() (mỗi 500 ms) gọi tick(). FSM ở Idle/Synced đến hạn thì sang Pulling và ra lệnh Pull. sync.flag từ dev-console cũng gây SyncNow.', pulse: ['runner'], moves: [] },
+  { title: 'Pull: hỏi server từ con trỏ đã lưu', text: 'pull_all(): lặp repo.cursor() → master.pull(cursor); mỗi lô thay đổi (người, xe, thẻ, ảnh, trạm, trụ, máy) về tới khi has_more = false.', pulse: ['runner'], moves: [['runner','server','cursor','#1f4e79'], ['serverIn','db','lô thay đổi','#0f766e']] },
+  { title: 'Apply: ghi vào SQLite trong một giao dịch', text: 'repo.apply(batch): chỉ nhận bản mới hơn, ghi danh mục, đặt các dòng terminal_sync về pending, dời cursor, tất cả cùng một transaction.', pulse: ['db','ts'], moves: [['db','ts','pending','#b45309']] },
+  { title: 'FSM sang Pushing: đọc dòng đến hạn', text: 'Pulled → Pushing + Push. pending_sync(now, 10 000): các dòng state pending/failed có next_attempt_at ≤ now, sắp theo máy.', pulse: ['ts','runner'], moves: [['ts','runner','dòng đến hạn','#b45309']] },
+  { title: 'Gom theo máy, lập kế hoạch', text: 'Mỗi máy: plan(catalog, progress) cho ra danh sách lệnh theo thứ tự thêm người → thẻ → mặt → xóa mặt → thẻ → người.', pulse: ['planner'], moves: [['runner','planner','plan()','#1f4e79']] },
+  { title: 'Dựng lệnh và gửi xuống máy', text: 'command_for(row) đọc SQLite dựng lệnh (mặt chưa có ảnh thì để lại). TerminalAdmin.apply gửi ISAPI qua SwappableAdmin. Máy tắt thì dừng phần còn lại của máy đó.', pulse: ['planner'], moves: [['planner','edgeOut','lệnh ISAPI','#1f4e79'], ['edgeOut','termA','UserInfo/SetUp','#15803d'], ['edgeOutB','termB','UserInfo/SetUp','#15803d']] },
+  { title: 'Ghi kết quả từng dòng', text: 'Ok → mark_synced (pushed_version = version). Máy không tới được → giữ pending. Rejected hoặc quá 8 lần → dead. Lỗi khác → failed + hẹn thử lại.', pulse: ['ts'], moves: [['termA','ts','kết quả','#15803d']] },
+  { title: 'FSM: Synced hoặc lùi lịch', text: 'Không lỗi → Applied → Synced, hẹn chu kỳ sau 60 s. Có lệnh lỗi → ApplyFailed → Failed(Push), thử lại sau 5 s, 10 s, 20 s... tối đa 5 phút; lỗi lần thứ 8 thì Dead.', pulse: ['runner'], moves: [] },
+];
+const ovList = $('ov-steps');
+STEPS.forEach((s, i) => {
+  const li = document.createElement('li');
+  li.innerHTML = '<b>' + s.title + '</b><span>' + s.text + '</span>';
+  li.addEventListener('click', () => { ovStop(); ovGo(i); });
+  ovList.appendChild(li);
+});
+let ovIdx = -1, ovTimer = null, ovBusy = 0;
+const packet = $('packet'), packetText = $('packet-text'), xmark = $('xmark');
+function pulse(key) {
+  const g = $('n-' + key); if (!g) return;
+  g.querySelector('rect').animate([{ fill: '#ffffff' }, { fill: '#fde68a' }, { fill: '#ffffff' }], { duration: 900 });
+}
+async function movePacket(a, b, label, color) {
+  const [x1, y1] = P[a], [x2, y2] = P[b];
+  packet.style.display = '';
+  packet.querySelector('circle').setAttribute('fill', color);
+  packetText.textContent = label; packetText.setAttribute('fill', color);
+  const dur = 650, t0 = performance.now();
+  await new Promise(res => {
+    (function f(t) {
+      const k = Math.min(1, Math.max(0, (t - t0) / dur));
+      packet.setAttribute('transform', 'translate(' + (x1 + (x2 - x1) * k) + ',' + (y1 + (y2 - y1) * k) + ')');
+      if (k < 1) requestAnimationFrame(f); else res();
+    })(t0);
+  });
+  packet.style.display = 'none';
+}
+async function ovGo(i) {
+  const token = ++ovBusy;
+  ovIdx = i;
+  [...ovList.children].forEach((li, j) => li.classList.toggle('active', j === i));
+  const s = STEPS[i];
+  s.pulse.forEach(pulse);
+  xmark.style.display = 'none';
+  for (const [a, b, label, color] of s.moves) {
+    if (token !== ovBusy) return;
+    const down = b === 'termB' && $('ov-offB').checked;
+    await movePacket(a, b, label, down ? '#b91c1c' : color);
+    if (token !== ovBusy) return;
+    if (down) {
+      const [x, y] = P.termB;
+      xmark.setAttribute('transform', 'translate(' + (x - 14) + ',' + (y + 8) + ')'); xmark.style.display = '';
+      pulse('termB');
+    } else if (b === 'termA' || b === 'termB') pulse(b);
+  }
+}
+function ovStop() { if (ovTimer) { clearInterval(ovTimer); ovTimer = null; $('ov-play').textContent = '▶ Phát tự động'; } }
+$('ov-play').addEventListener('click', () => {
+  if (ovTimer) { ovStop(); return; }
+  $('ov-play').textContent = '⏸ Dừng';
+  const next = () => ovGo((ovIdx + 1) % STEPS.length);
+  next(); ovTimer = setInterval(next, 4200);
+});
+$('ov-next').addEventListener('click', () => { ovStop(); ovGo((ovIdx + 1) % STEPS.length); });
+$('ov-prev').addEventListener('click', () => { ovStop(); ovGo((ovIdx - 1 + STEPS.length) % STEPS.length); });
+$('ov-offB').addEventListener('change', () => {
+  const off = $('ov-offB').checked, t = $('stB');
+  t.textContent = off ? 'tắt (không liên lạc được)' : 'online';
+  t.setAttribute('fill', off ? '#b91c1c' : '#15803d');
+});
+ovGo(0);
+
+// ============ TAB 2: FSM ============
+const POLICY = { interval: 60, base: 5, max: 300, maxAttempts: 8 };
+const backoff = (n) => Math.min(POLICY.base * Math.pow(2, n - 1), POLICY.max);
+(function () {
+  let total = 0; const tb = $('bo');
+  for (let n = 1; n <= 8; n++) {
+    const d = n < 8 ? backoff(n) : null; if (d) total += d;
+    tb.innerHTML += '<tr><td>' + n + '</td><td>' + (d ? d + ' s' : '<b>Dead</b>') + '</td><td>' + (d ? total + ' s' : '≈ ' + Math.round(total / 60) + ' phút') + '</td></tr>';
+  }
+})();
+let fsm = { name: 'Idle' }, now = 0;
+const logEl = $('fsm-log');
+function flog(msg, cls) {
+  const d = document.createElement('div');
+  d.innerHTML = '<span class="t">[' + String(now).padStart(4, ' ') + ' s]</span> <span class="' + (cls || '') + '">' + msg + '</span>';
+  logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
+}
+function fail(stage, before) {
+  const attempt = before + 1;
+  if (attempt >= POLICY.maxAttempts) { flog('GiveUp: DỪNG sau ' + attempt + ' lần lỗi ở bước ' + stage + ', cần SyncNow', 'w'); return { name: 'Dead', stage }; }
+  const d = backoff(attempt);
+  flog('ScheduleRetry: bước ' + stage + ' lỗi lần ' + attempt + ', thử lại lúc ' + (now + d) + ' s (+' + d + ' s)', 'w');
+  return { name: 'Failed', stage, attempt, retryAt: now + d };
+}
+function handle(ev) {
+  const s = fsm;
+  switch (ev) {
+    case 'Tick':
+      if (s.name === 'Idle') { fsm = { name: 'Pulling', attempt: 0 }; flog('Idle --Tick--> Pulling · Effect Pull'); }
+      else if (s.name === 'Synced' && now >= s.nextAt) { fsm = { name: 'Pulling', attempt: 0 }; flog('Synced --Tick (đến hạn)--> Pulling · Effect Pull'); }
+      else if (s.name === 'Failed' && now >= s.retryAt) {
+        if (s.stage === 'Pull') { fsm = { name: 'Pulling', attempt: s.attempt }; flog('Failed(Pull) --Tick--> Pulling · Effect Pull (thử lại)'); }
+        else { fsm = { name: 'Pushing', attempt: s.attempt }; flog('Failed(Push) --Tick--> Pushing · Effect Push (thử lại)'); }
+      }
+      break;
+    case 'SyncNow':
+      if (['Idle', 'Synced', 'Failed', 'Dead'].includes(s.name)) { fsm = { name: 'Pulling', attempt: 0 }; flog(s.name + ' --SyncNow--> Pulling · làm lại từ đầu chu kỳ', 'o'); }
+      break;
+    case 'Pulled': if (s.name === 'Pulling') { fsm = { name: 'Pushing', attempt: 0 }; flog('Pulling --Pulled--> Pushing · Effect Push', 'o'); } break;
+    case 'PullFailed': if (s.name === 'Pulling') fsm = fail('Pull', s.attempt); break;
+    case 'Applied': if (s.name === 'Pushing') { fsm = { name: 'Synced', nextAt: now + POLICY.interval }; flog('Pushing --Applied--> Synced · hẹn chu kỳ sau lúc ' + fsm.nextAt + ' s', 'o'); } break;
+    case 'ApplyFailed': if (s.name === 'Pushing') fsm = fail('Push', s.attempt); break;
+  }
+  renderFsm();
+}
+function renderFsm() {
+  ['Idle', 'Pulling', 'Pushing', 'Synced', 'Failed', 'Dead'].forEach(n => {
+    const g = $('s-' + n), on = fsm.name === n;
+    g.querySelector('rect').classList.toggle('on', on);
+    g.querySelector('.fsm-label').classList.toggle('on', on);
+  });
+  const fs = $('failed-sub');
+  fs.textContent = fsm.name === 'Failed' ? fsm.stage + ' · lần ' + fsm.attempt : 'stage · attempt';
+  fs.setAttribute('fill', fsm.name === 'Failed' ? '#fff' : '#64748b');
+  $('dead-sub').setAttribute('fill', fsm.name === 'Dead' ? '#fff' : '#64748b');
+  $('k-now').textContent = now + ' s';
+  $('k-state').textContent = fsm.name + (fsm.stage ? '(' + fsm.stage + ')' : '');
+  $('k-att').textContent = fsm.name === 'Dead' ? POLICY.maxAttempts : (fsm.attempt ?? 0);
+  $('k-next').textContent = fsm.name === 'Synced' ? 'Tick từ ' + fsm.nextAt + ' s (còn ' + Math.max(0, fsm.nextAt - now) + ' s)'
+    : fsm.name === 'Failed' ? 'Thử lại từ ' + fsm.retryAt + ' s (còn ' + Math.max(0, fsm.retryAt - now) + ' s)'
+    : fsm.name === 'Dead' ? 'Không tự chạy, chờ SyncNow' : fsm.name === 'Idle' ? 'Tick đầu tiên bắt đầu ngay' : 'đang chờ kết quả';
+  document.querySelectorAll('[data-ev]').forEach(b => {
+    b.disabled = !({ Tick: true, SyncNow: true, Pulled: fsm.name === 'Pulling', PullFailed: fsm.name === 'Pulling', Applied: fsm.name === 'Pushing', ApplyFailed: fsm.name === 'Pushing' })[b.dataset.ev];
+  });
+}
+document.querySelectorAll('[data-ev]').forEach(b => b.addEventListener('click', () => handle(b.dataset.ev)));
+function advance(sec) { now += sec; handle('Tick'); }
+$('adv5').addEventListener('click', () => advance(5));
+$('adv60').addEventListener('click', () => advance(60));
+$('fsm-reset').addEventListener('click', () => { fsmAutoStop(); fsm = { name: 'Idle' }; now = 0; logEl.innerHTML = ''; renderFsm(); });
+let fsmTimer = null;
+function fsmAutoStop() { if (fsmTimer) { clearInterval(fsmTimer); fsmTimer = null; $('fsm-auto').textContent = '▶ Tự chạy'; } }
+$('fsm-auto').addEventListener('click', () => {
+  if (fsmTimer) { fsmAutoStop(); return; }
+  $('fsm-auto').textContent = '⏸ Dừng';
+  fsmTimer = setInterval(() => {
+    const speed = Number($('fsm-speed').value);
+    for (let i = 0; i < speed; i++) {
+      now += 1;
+      handle('Tick');
+      // vỏ ngoài thực thi Effect và báo kết quả ngay
+      if (fsm.name === 'Pulling') handle($('srvDown').checked ? 'PullFailed' : 'Pulled');
+      if (fsm.name === 'Pushing') handle($('termDown').checked ? 'ApplyFailed' : 'Applied');
+      if (fsm.name === 'Dead') { fsmAutoStop(); flog('Tự chạy dừng: FSM đang Dead, bấm SyncNow để chạy lại', 'w'); break; }
+    }
+  }, 100);
+});
+renderFsm();
+
+// ============ TAB 4: mô phỏng vòng Push ============
+const CATALOG = [
+  { id: 1, kind: 'person', action: 'upsert', name: 'Người Bùi Đình Tuấn (TX0401)', who: 'Tuấn', desired: 3, pushed: { A: 0, B: 0 } },
+  { id: 2, kind: 'card', action: 'upsert', name: 'Thẻ 79:7F:3B:E6 (Tuấn)', who: 'Tuấn', desired: 1, pushed: { A: 0, B: 0 } },
+  { id: 3, kind: 'face', action: 'upsert', name: 'Mặt Tuấn', who: 'Tuấn', desired: 2, pushed: { A: 0, B: 0 } },
+  { id: 4, kind: 'face', action: 'delete', name: 'Mặt Hùng (đã thu hồi)', who: 'Hùng', desired: 3, pushed: { A: 2, B: 2 } },
+  { id: 5, kind: 'card', action: 'delete', name: 'Thẻ Hùng (đã thu hồi)', who: 'Hùng', desired: 3, pushed: { A: 2, B: 2 } },
+  { id: 6, kind: 'person', action: 'delete', name: 'Người Hùng (bị xóa)', who: 'Hùng', desired: 3, pushed: { A: 2, B: 2 } },
+  { id: 7, kind: 'person', action: 'upsert', name: 'Người Thành (đổi tên)', who: 'Thành', desired: 4, pushed: { A: 3, B: 3 } },
+  { id: 8, kind: 'person', action: 'delete', name: 'Người Phát (xóa, máy chưa từng có)', who: 'Phát', desired: 2, pushed: { A: null, B: null } },
+];
+const PHASE = (a, k) => ({ 'upsert:person': 0, 'upsert:card': 1, 'upsert:face': 2, 'delete:face': 3, 'delete:card': 4, 'delete:person': 5 })[a + ':' + k];
+const KIND = { person: 'người', card: 'thẻ', face: 'mặt' };
+let sim, simNow, simBusy = false;
+function simInit() {
+  simNow = 0; simBusy = false;
+  sim = { A: {}, B: {} };
+  for (const T of ['A', 'B']) CATALOG.forEach(c => { sim[T][c.id] = { state: 'pending', pushed: c.pushed[T], attempts: 0, next: 0, err: '' }; });
+  $('sim-log').innerHTML = ''; $('sim-result').textContent = '';
+  $('sim-run').disabled = false;
+  simRender();
+}
+function slog(msg, cls) {
+  const d = document.createElement('div');
+  d.innerHTML = '<span class="t">[' + String(simNow).padStart(3, ' ') + ' s]</span> <span class="' + (cls || '') + '">' + msg + '</span>';
+  $('sim-log').appendChild(d); $('sim-log').scrollTop = $('sim-log').scrollHeight;
+}
+const dueRows = (T) => CATALOG.filter(c => ['pending', 'failed'].includes(sim[T][c.id].state) && sim[T][c.id].next <= simNow);
+function needsPush(c, T) {
+  const p = sim[T][c.id].pushed;
+  return c.action === 'upsert' ? (p === null || p < c.desired) : (p !== null && p < c.desired);
+}
+const planFor = (T) => dueRows(T).filter(c => needsPush(c, T)).sort((a, b) => PHASE(a.action, a.kind) - PHASE(b.action, b.kind));
+function simRender(current) {
+  for (const T of ['A', 'B']) {
+    const plan = planFor(T);
+    $('sim' + T).innerHTML = CATALOG.map(c => {
+      const r = sim[T][c.id];
+      const cls = current && current.T === T && current.id === c.id ? 'cur' : '';
+      const extra = r.state === 'failed' ? ' · lần ' + r.attempts + ', thử lại từ ' + r.next + ' s' : r.state === 'dead' ? ' · ' + r.err : '';
+      let hint = '';
+      if (r.state === 'pending' || r.state === 'failed') {
+        const pos = plan.findIndex(x => x.id === c.id);
+        hint = pos >= 0 ? '(#' + (pos + 1) + ' trong kế hoạch)' : (r.next > simNow ? '(chưa đến hạn)' : '(kế hoạch bỏ qua)');
+        hint = ' <span class="mono" style="color:#64748b">' + hint + '</span>';
+      }
+      return '<tr class="' + cls + '"><td>' + c.name + '</td><td>' + (c.action === 'upsert' ? 'thêm/sửa ' : 'xóa ') + KIND[c.kind] + '</td><td class="mono">máy v' + (r.pushed === null ? '—' : r.pushed) + ' → v' + c.desired + '</td><td><span class="pill ' + r.state + '">' + r.state + '</span>' + extra + hint + '</td></tr>';
+    }).join('');
+  }
+  $('sim-now').textContent = 'giờ ảo: ' + simNow + ' s';
+}
+function terminalResult(mode, c) {
+  if (mode === 'online') return { ok: true };
+  if (mode === 'offline') return { kind: 'Unavailable', msg: 'máy không kết nối được' };
+  if (mode === 'reject') return c.kind === 'face' && c.action === 'upsert' ? { kind: 'Rejected', msg: 'máy từ chối ảnh (chất lượng không đạt)', retryable: false } : { ok: true };
+  return c.kind === 'card' ? { kind: 'Busy', msg: 'máy bận (lỗi tạm thời)', retryable: true } : { ok: true };
+}
+async function simRun() {
+  if (simBusy) return;
+  simBusy = true; $('sim-run').disabled = true;
+  slog('--- bắt đầu vòng Push: pending_sync(now=' + simNow + ') ---', 't');
+  let failures = 0;
+  for (const T of ['A', 'B']) {
+    const mode = $('mode' + T).value;
+    const due = dueRows(T), plan = planFor(T);
+    if (due.length === 0) { slog('Máy ' + T + ': không có dòng đến hạn'); continue; }
+    slog('Máy ' + T + ': ' + due.length + ' dòng đến hạn, kế hoạch ' + plan.length + ' lệnh: ' + (plan.map(c => (c.action === 'upsert' ? '+' : '−') + KIND[c.kind] + ' ' + c.who).join(', ') || 'rỗng'));
+    let offline = false;
+    for (const c of plan) {
+      const r = sim[T][c.id];
+      if (offline) { slog('Máy ' + T + ': bỏ qua "' + c.name + '" (máy đang tắt), giữ pending'); await sleep(120); continue; }
+      simRender({ T, id: c.id }); await sleep(450);
+      const res = terminalResult(mode, c);
+      if (res.ok) {
+        r.pushed = c.desired; r.state = 'synced'; r.attempts = 0; r.err = '';
+        slog('Máy ' + T + ': ✓ ' + (c.action === 'upsert' ? 'gửi ' : 'xóa ') + KIND[c.kind] + ' "' + c.name + '" → synced (v' + c.desired + ')', 'o');
+      } else if (res.kind === 'Unavailable') {
+        failures++; offline = true;
+        slog('Máy ' + T + ': ✕ ' + res.msg + '. Giữ nguyên pending, không đếm lần thử, bỏ qua phần còn lại của máy này', 'w');
+      } else {
+        failures++;
+        const attempts = r.attempts + 1;
+        if (res.retryable && attempts < 8) {
+          r.state = 'failed'; r.attempts = attempts; r.next = simNow + backoff(attempts); r.err = res.msg;
+          slog('Máy ' + T + ': ✕ ' + res.msg + ' → failed, lần ' + attempts + ', thử lại sau ' + backoff(attempts) + ' s', 'w');
+        } else {
+          r.state = 'dead'; r.attempts = attempts; r.err = res.msg;
+          slog('Máy ' + T + ': ✕ ' + res.msg + ' → dead (cảnh báo, giữ lại)', 'w');
+        }
+      }
+      simRender();
+    }
+    for (const c of due) {
+      if (!plan.includes(c) && c.action === 'delete' && sim[T][c.id].pushed === null) {
+        sim[T][c.id].state = 'synced'; sim[T][c.id].pushed = c.desired;
+        slog('Máy ' + T + ': "' + c.name + '" kế hoạch bỏ qua (máy chưa từng có) → đánh dấu synced', 'o');
+      }
+    }
+    simRender();
+  }
+  const msg = failures === 0
+    ? 'Không lệnh nào lỗi → Applied → FSM sang Synced, hẹn chu kỳ sau 60 s.'
+    : failures + ' lệnh chưa thành công → cả vòng báo ApplyFailed → FSM sang Failed(Push), lùi lịch 5 s, 10 s, 20 s...';
+  slog(msg, failures ? 'w' : 'o');
+  $('sim-result').innerHTML = '<b>Kết quả vòng:</b> ' + msg;
+  simBusy = false; $('sim-run').disabled = false; simRender();
+}
+$('sim-run').addEventListener('click', simRun);
+$('sim-reset').addEventListener('click', simInit);
+$('sim-t10').addEventListener('click', () => { simNow += 10; simRender(); });
+$('sim-t60').addEventListener('click', () => { simNow += 60; simRender(); });
+$('modeA').addEventListener('change', () => simRender());
+$('modeB').addEventListener('change', () => simRender());
+simInit();
+
+// ============ TAB 6: cursor và so sánh phiên bản ============
+const CUR_TYPES = ['driver', 'vehicle', 'credential', 'driver', 'pump', 'vehicle', 'credential', 'access_terminal', 'driver', 'credential', 'vehicle', 'pump_sensor'];
+const CUR_START = 198;
+let cur, curMax, curBusy;
+function curRowsData() { const rows = []; for (let q = CUR_START - 1; q <= curMax; q++) rows.push({ seq: q, type: CUR_TYPES[q % CUR_TYPES.length], id: ('1dadc7e8-86df-' + String(q).padStart(4, '0') + '-b2c4').slice(0, 24) + '…', version: 1 + (q % 5), deleted: q % 7 === 0 }); return rows; }
+function curRender(batch) {
+  $('cur-val').textContent = cur; $('cur-max').textContent = curMax;
+  const span = curMax - (CUR_START - 1);
+  $('cur-bar').style.width = Math.round(((cur - (CUR_START - 1)) / span) * 100) + '%';
+  const nextSet = new Set(batch || []);
+  $('cur-rows').innerHTML = curRowsData().map(r => {
+    let cls = '', note = '<span class="mono" style="color:#94a3b8">chưa kéo</span>';
+    if (r.seq <= cur) { cls = 'consumed'; note = 'đã áp'; }
+    if (nextSet.has(r.seq)) { cls = 'next'; note = '<span class="tag-e">lô đang kéo</span>'; }
+    if (r.seq === cur) cls += ' edge-mark';
+    return '<tr class="' + cls + '"><td class="mono">' + r.seq + (r.seq === cur ? ' <span class="tag-e">cursor</span>' : '') + '</td><td class="mono">' + r.type + '</td><td class="mono">' + r.id + '</td><td class="mono">v' + r.version + '</td><td>' + (r.deleted ? 'true' : 'false') + '</td><td>' + note + '</td></tr>';
+  }).join('');
+}
+function curReset() { cur = CUR_START; curMax = 210; curBusy = false; $('cur-msg').innerHTML = 'Edge đang giữ cursor <b>' + cur + '</b>: hỏi <code>GET /catalog/changes?cursor=' + cur + '</code> sẽ nhận các dòng có <code>seq &gt; ' + cur + '</code>.'; curRender(); }
+async function curPull(fail) {
+  if (curBusy) return;
+  if (cur >= curMax) { $('cur-msg').innerHTML = 'Không còn gì để kéo: server trả danh sách rỗng, cursor giữ nguyên <b>' + cur + '</b>.'; return; }
+  curBusy = true;
+  const batch = []; for (let q = cur + 1; q <= Math.min(cur + 4, curMax); q++) batch.push(q);
+  const hasMore = batch[batch.length - 1] < curMax;
+  $('cur-msg').innerHTML = 'Hỏi <code>cursor=' + cur + '</code> → server trả <b>' + batch.length + ' dòng</b> (seq ' + batch[0] + '..' + batch[batch.length - 1] + '), <code>has_more = ' + hasMore + '</code>, <code>next_cursor = ' + batch[batch.length - 1] + '</code>.';
+  curRender(batch); await sleep(1100);
+  if (fail) {
+    $('cur-msg').innerHTML = '<span style="color:#b91c1c"><b>Lỗi giữa chừng:</b> giao dịch bị hủy, <b>không có gì được ghi và cursor vẫn là ' + cur + '</b>. Lần sau Edge kéo lại đúng lô này, không sót dòng nào.</span>';
+    curRender();
+  } else {
+    cur = batch[batch.length - 1];
+    $('cur-msg').innerHTML = '<span style="color:#15803d"><b>Đã áp xong lô</b> trong một giao dịch và ghi <code>sync_cursor.cursor = ' + cur + '</code> cùng lúc.' + (hasMore ? ' Còn dòng nữa (<code>has_more</code>), <code>pull_all</code> lặp tiếp.' : ' Hết lô, bước Pull kết thúc.') + '</span>';
+    curRender();
+  }
+  curBusy = false;
+}
+$('cur-pull').addEventListener('click', () => curPull(false));
+$('cur-fail').addEventListener('click', () => curPull(true));
+$('cur-new').addEventListener('click', () => { curMax += 3; $('cur-msg').innerHTML = 'Có người sửa trên admin: trigger ghi thêm 3 dòng, server seq lớn nhất = <b>' + curMax + '</b>. Edge chưa biết cho tới lần kéo kế.'; curRender(); });
+$('cur-reset').addEventListener('click', curReset);
+curReset();
+
+function skewRender() {
+  const skew = Number($('skew').value); $('skew-val').textContent = skew + ' s';
+  // server: Edge đồng bộ lúc 10:00:00 (giờ server); 3 giây sau có sửa.
+  const syncAtEdge = 0 + skew, updatedAtServer = 3; // đồng hồ Edge nhanh nên sync_at lớn hơn
+  const timeSaysSynced = syncAtEdge >= updatedAtServer; // "sync_at >= updated_at" nghĩa là đã đồng bộ
+  const pushed = 1, desired = 2;
+  const versionSaysSynced = pushed >= desired;
+  $('skew-rows').innerHTML =
+    '<tr><td>Lúc Edge đồng bộ</td><td class="mono">giờ server 10:00:00 → <b>sync_at theo đồng hồ Edge = 10:00:' + String(skew).padStart(2, '0') + '</b></td></tr>' +
+    '<tr><td>Lúc có người sửa tài xế</td><td class="mono"><b>updated_at = 10:00:03</b> (giờ server) · version 1 → 2</td></tr>' +
+    '<tr><td>So bằng mốc giờ: <code>sync_at ≥ updated_at</code>?</td><td>' + (timeSaysSynced ? '<span class="pill failed">có → kết luận "đã đồng bộ" (SAI)</span>' : '<span class="pill synced">không → còn thay đổi chưa đẩy (đúng)</span>') + '</td></tr>' +
+    '<tr><td>So bằng phiên bản: <code>pushed_version ≥ desired_version</code>?</td><td><span class="pill synced">1 ≥ 2? không → còn thay đổi chưa đẩy (đúng)</span></td></tr>';
+  $('skew-verdict').innerHTML = timeSaysSynced
+    ? '<div class="tip bad"><b class="h">Bỏ sót thay đổi</b>Đồng hồ Edge nhanh ' + skew + ' s nên mốc đồng bộ lớn hơn mốc sửa, dù sửa xảy ra <b>sau</b> lần đồng bộ. Tài xế đã sửa nhưng máy chấm công không được cập nhật. So phiên bản thì không bao giờ bị lỗi này.</div>'
+    : '<div class="tip ok"><b class="h">Vẫn đúng, nhưng chỉ vì lệch còn nhỏ</b>Đồng hồ lệch dưới 3 s thì so mốc giờ tình cờ đúng. Kéo thanh lên 3 s trở lên để thấy so mốc giờ sai, trong khi so phiên bản luôn đúng.</div>';
+}
+$('skew').addEventListener('input', skewRender);
+skewRender();
+</script>
+</body>
+</html>
