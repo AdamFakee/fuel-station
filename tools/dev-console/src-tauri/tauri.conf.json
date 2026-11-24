@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "identifier": "dev.fuelstation.devconsole",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "npm run build"
   },
   "app": {
     "withGlobalTauri": true,
