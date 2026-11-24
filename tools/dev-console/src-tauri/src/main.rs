@@ -6,7 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use adapter_cloud_http::{Catalog, PersonEntry, PersonKind, SensorEntry, TerminalEntry};
-use dev_console::{logic, ops};
+use dev_console::{auth, logic, ops};
 use serde_json::Value;
 
 /// Hộp thoại chọn tệp. `kind`: `image`, `db`, `conf` hoặc `json`.
@@ -141,6 +141,49 @@ async fn server_config(conf: String, show_password: Option<bool>) -> Result<Valu
 }
 
 #[tauri::command]
+async fn sync_overview(conf: String, db: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || dev_console::service::sync_overview(&conf, &db))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn person_sync(db: String, party_id: i64) -> Result<Vec<Value>, String> {
+    dev_console::ops::person_sync(&db, party_id)
+}
+
+#[tauri::command]
+fn terminal_sync_retry(db: String, party_id: Option<i64>) -> Result<usize, String> {
+    dev_console::ops::terminal_sync_retry(&db, party_id)
+}
+
+#[tauri::command]
+async fn person_remove(db: String, party_id: i64) -> Result<Vec<ops::StepOutcome>, String> {
+    tauri::async_runtime::spawn_blocking(move || dev_console::ops::remove_party_from_terminals(&db, party_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn service_sync_now(conf: String) -> Result<(), String> {
+    dev_console::service::sync_now(&conf)
+}
+
+#[tauri::command]
+async fn terminal_directory(db: String, terminal_id: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || dev_console::ops::terminal_directory(&db, &terminal_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn terminal_remove_user(db: String, terminal_id: String, employee_no: String) -> Result<Vec<ops::StepOutcome>, String> {
+    tauri::async_runtime::spawn_blocking(move || dev_console::ops::terminal_remove_user(&db, &terminal_id, &employee_no))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn cloud_check(conf: String, db: Option<String>) -> Result<Value, String> {
     dev_console::service::cloud_check(&conf, db.as_deref())
 }
@@ -159,6 +202,31 @@ fn service_pumps(conf: String, db: String) -> Result<Vec<Value>, String> {
 }
 
 #[tauri::command]
+fn auth_status() -> Option<Value> {
+    auth::status()
+}
+
+#[tauri::command]
+fn auth_server_url(conf: String) -> Option<String> {
+    auth::server_url(&conf)
+}
+
+#[tauri::command]
+async fn auth_login(server: String, tenant_code: String, username: String, password: String) -> Result<Value, String> {
+    auth::login(&server, &tenant_code, &username, &password)
+}
+
+#[tauri::command]
+async fn auth_logout() {
+    auth::logout();
+}
+
+#[tauri::command]
+fn pump_detail(path: String, pump_id: i64) -> Result<Value, String> {
+    ops::pump_detail(&path, pump_id)
+}
+
+#[tauri::command]
 fn outbox_overview(path: String) -> Result<Value, String> {
     ops::outbox_overview(&path)
 }
@@ -169,8 +237,11 @@ fn outbox_retry(path: String, id: Option<i64>) -> Result<usize, String> {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![
+    let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
+            auth_status,
+            auth_server_url,
+            auth_login,
+            auth_logout,
             pick_file,
             pick_save_file,
             load_catalog,
@@ -196,10 +267,33 @@ fn main() {
             service_log,
             service_pumps,
             cloud_check,
+            sync_overview,
+            person_sync,
+            terminal_directory,
+            terminal_remove_user,
+            person_remove,
+            service_sync_now,
+            terminal_sync_retry,
             server_config,
             outbox_overview,
+            pump_detail,
             outbox_retry,
-        ])
+    ]);
+    tauri::Builder::default()
+        // Chưa đăng nhập thì chỉ chạy được các lệnh phục vụ đăng nhập; mọi lệnh khác bị từ chối ngay ở đây.
+        .invoke_handler(move |invoke| {
+            if !auth::allowed(invoke.message.command()) {
+                invoke.resolver.reject("Chưa đăng nhập: hãy đăng nhập bằng tài khoản quản trị");
+                return true;
+            }
+            handler(invoke)
+        })
+        // Đóng cửa sổ là đăng xuất và xoá phiên khỏi bộ nhớ
+        .on_window_event(|_window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                auth::logout();
+            }
+        })
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| eprintln!("không chạy được dev-console: {e}"));
 }

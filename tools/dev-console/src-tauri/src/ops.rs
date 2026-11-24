@@ -300,6 +300,53 @@ pub fn pumps_overview(path: &str) -> Result<Vec<Value>, String> {
     )
 }
 
+/// Mật khẩu chỉ lộ 3 ký tự cuối (xxxx123) để đối chiếu khi hỗ trợ từ xa; bản đầy đủ không bao giờ rời khỏi lớp Rust.
+fn password_hint(password: &str) -> String {
+    let chars: Vec<char> = password.chars().collect();
+    if chars.is_empty() {
+        return String::new();
+    }
+    if chars.len() <= 3 {
+        return "xxxx".to_string();
+    }
+    format!("xxxx{}", chars[chars.len() - 3..].iter().collect::<String>())
+}
+
+/// Chi tiết một trụ để hỗ trợ từ xa: cấu hình bộ số và máy chấm công (mật khẩu bị che), hàng đợi đẩy xuống máy, lỗi và các phiên gần nhất.
+pub fn pump_detail(path: &str, pump_id: i64) -> Result<Value, String> {
+    let conn = open_db(path)?;
+    let pump = query_rows(&conn, "SELECT id, name, note, enabled, version, updated_at FROM pump WHERE id = ?1", &[&pump_id])?
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("không có trụ {pump_id}"))?;
+    let sensor = query_rows(&conn, "SELECT serial, com_port, baud, version FROM sensor WHERE pump_id = ?1", &[&pump_id])?.into_iter().next();
+    let terminal = query_rows(&conn, "SELECT id, host, port, https, username, password, version, updated_at FROM terminal WHERE pump_id = ?1", &[&pump_id])?
+        .into_iter()
+        .next()
+        .map(|mut row| {
+            let hint = password_hint(row["password"].as_str().unwrap_or(""));
+            row.as_object_mut().map(|o| o.remove("password"));
+            row["password_hint"] = Value::String(hint);
+            row
+        });
+    let terminal_id = terminal.as_ref().and_then(|t| t["id"].as_str()).unwrap_or("").to_string();
+    let queue = query_rows(&conn, "SELECT kind, state, COUNT(*) AS n FROM terminal_sync WHERE terminal_id = ?1 GROUP BY kind, state ORDER BY kind, state", &[&terminal_id])?;
+    let errors = query_rows(
+        &conn,
+        "SELECT kind, ref_id, state, attempts, last_error FROM terminal_sync WHERE terminal_id = ?1 AND state IN ('failed','dead') ORDER BY updated_at DESC LIMIT 10",
+        &[&terminal_id],
+    )?;
+    let sessions = query_rows(
+        &conn,
+        "SELECT f.id, f.state, f.state_changed_at, a.pumped_ml, d.name AS driver, v.plate AS plate
+         FROM fuel_session f LEFT JOIN sale a ON a.session_id = f.id
+         LEFT JOIN party d ON d.id = f.driver_id LEFT JOIN party v ON v.id = f.vehicle_id
+         WHERE f.pump_id = ?1 ORDER BY f.id DESC LIMIT 5",
+        &[&pump_id],
+    )?;
+    Ok(json!({ "pump": pump, "sensor": sensor, "terminal": terminal, "queue": queue, "errors": errors, "sessions": sessions }))
+}
+
 /// Cursor danh mục đã kéo từ server (chuỗi mờ), `None` nếu chưa kéo lần nào.
 pub fn sync_cursor(path: &str) -> Result<Option<String>, String> {
     let conn = open_db(path)?;
@@ -318,6 +365,337 @@ pub fn outbox_overview(path: &str) -> Result<Value, String> {
         "terminal_sync": query_rows(&conn, "SELECT state, COUNT(*) AS số FROM terminal_sync GROUP BY state ORDER BY state", &[])?,
         "terminal_sync_errors": query_rows(&conn, "SELECT terminal_id, kind, ref_id, attempts, last_error FROM terminal_sync WHERE state IN ('failed','dead') ORDER BY updated_at DESC LIMIT 10", &[])?,
     }))
+}
+
+/// Dữ liệu LOCAL của dịch vụ (trong SQLite) để so với server: số lượng, người và xe kèm trạng thái đẩy xuống máy chấm công,
+/// giao dịch gần nhất kèm đã gửi lên server chưa, cursor danh mục.
+pub fn sync_local(path: &str) -> Result<Value, String> {
+    let conn = open_db(path)?;
+    let since = i64::try_from(day_start_ms(now_ms())).unwrap_or(0);
+    let since_param: &dyn rusqlite::ToSql = &since;
+    let counts = query_rows(
+        &conn,
+        "SELECT (SELECT COUNT(*) FROM pump) AS pumps, (SELECT COUNT(*) FROM terminal) AS terminals,
+                (SELECT COUNT(*) FROM party WHERE kind = 'driver') AS drivers, (SELECT COUNT(*) FROM party WHERE kind = 'vehicle') AS vehicles,
+                (SELECT COUNT(*) FROM credential) AS credentials, (SELECT COUNT(*) FROM sale) AS sales,
+                (SELECT COALESCE(SUM(pumped_ml), 0) FROM sale) AS ml_total,
+                (SELECT COUNT(*) FROM sale WHERE finished_at >= ?1) AS sales_today,
+                (SELECT COALESCE(SUM(pumped_ml), 0) FROM sale WHERE finished_at >= ?1) AS ml_today,
+                (SELECT COUNT(*) FROM fuel_session WHERE state IN ('paired','unlocking','ready','pumping')) AS active_sessions",
+        &[since_param],
+    )?;
+    // Trạng thái của từng người trên TỪNG máy chấm công: gộp hồ sơ, thẻ và khuôn mặt của người đó trên máy đó
+    // (lỗi nặng nhất thắng: failed/dead > pending > synced).
+    let per_terminal = query_rows(
+        &conn,
+        "SELECT x.party_id, x.terminal_id,
+                MAX(CASE WHEN x.state IN ('failed','dead') THEN 3 WHEN x.state = 'pending' THEN 2 ELSE 1 END) AS rank,
+                SUM(CASE WHEN x.state = 'synced' THEN 1 ELSE 0 END) AS done, COUNT(*) AS total
+         FROM (SELECT s.ref_id AS party_id, s.terminal_id, s.state FROM terminal_sync s WHERE s.kind = 'party'
+               UNION ALL
+               SELECT c.party_id, s.terminal_id, s.state FROM terminal_sync s JOIN credential c ON s.kind = 'credential' AND c.id = s.ref_id) x
+         GROUP BY x.party_id, x.terminal_id
+         ORDER BY x.terminal_id",
+        &[],
+    )?;
+    let mut people = query_rows(
+        &conn,
+        "SELECT p.id, p.code, p.kind, p.name, p.plate, p.status, p.version, p.updated_at,
+                (SELECT COUNT(*) FROM credential c WHERE c.party_id = p.id AND c.status = 'active') AS credentials,
+                (SELECT GROUP_CONCAT(m, ',') FROM (SELECT DISTINCT c.method AS m FROM credential c WHERE c.party_id = p.id AND c.status = 'active' AND c.method <> 'fingerprint' ORDER BY c.method)) AS methods,
+                (SELECT COUNT(*) FROM terminal_sync s WHERE s.kind = 'party' AND s.ref_id = p.id AND s.state = 'synced') AS on_terminals,
+                (SELECT COUNT(*) FROM terminal_sync s WHERE s.kind = 'party' AND s.ref_id = p.id) AS terminals_total,
+                (SELECT COUNT(*) FROM terminal_sync s WHERE s.kind = 'party' AND s.ref_id = p.id AND s.state IN ('failed','dead')) AS terminals_failed
+         FROM party p ORDER BY p.kind, p.code",
+        &[],
+    )?;
+    for person in &mut people {
+        let id = person["id"].as_i64().unwrap_or(-1);
+        let terminals: Vec<Value> = per_terminal
+            .iter()
+            .filter(|row| row["party_id"].as_i64() == Some(id))
+            .map(|row| {
+                let state = match row["rank"].as_i64().unwrap_or(1) {
+                    3 => "failed",
+                    2 => "pending",
+                    _ => "synced",
+                };
+                json!({ "terminal_id": row["terminal_id"], "state": state, "done": row["done"], "total": row["total"] })
+            })
+            .collect();
+        person["terminals"] = Value::Array(terminals);
+    }
+    Ok(json!({
+        "counts": counts.first().cloned().unwrap_or(Value::Null),
+        "cursor": query_rows(&conn, "SELECT cursor, updated_at FROM sync_cursor WHERE source = 'cloud'", &[])?.first().cloned().unwrap_or(Value::Null),
+        "outbox": query_rows(&conn, "SELECT status, COUNT(*) AS n FROM outbox GROUP BY status", &[])?,
+        "terminal_sync": query_rows(&conn, "SELECT terminal_id, state, COUNT(*) AS n FROM terminal_sync GROUP BY terminal_id, state", &[])?,
+        "terminal_errors": query_rows(&conn, "SELECT terminal_id, kind, ref_id, attempts, last_error FROM terminal_sync WHERE state IN ('failed','dead') ORDER BY updated_at DESC LIMIT 50", &[])?,
+        "unsynced_party": query_rows(&conn, "SELECT ref_id AS party_id, terminal_id, state FROM terminal_sync WHERE kind = 'party' AND state <> 'synced'", &[])?,
+        "people": people,
+        "sales": query_rows(
+            &conn,
+            "SELECT a.id, f.pump_id, f.pump_name, a.pumped_ml, a.finished_at, a.driver_name, a.vehicle_name, a.plate,
+                    o.status AS outbox_status, o.attempts, o.last_error, o.sent_at
+             FROM sale a JOIN fuel_session f ON f.id = a.session_id
+             LEFT JOIN outbox o ON o.topic = 'sale.completed' AND o.idempotency_key = 'sale:' || f.pump_id || ':' || a.seq
+             ORDER BY a.id DESC LIMIT 100",
+            &[],
+        )?,
+    }))
+}
+
+/// Chi tiết đẩy xuống máy chấm công của MỘT người hoặc xe: từng máy, bản của người và từng thẻ/mặt, đã đẩy hay còn chờ, lỗi gì.
+pub fn person_sync(path: &str, party_id: i64) -> Result<Vec<Value>, String> {
+    let conn = open_db(path)?;
+    query_rows(
+        &conn,
+        "SELECT s.terminal_id, t.pump_id, s.kind, s.ref_id, s.state, s.desired_version, s.pushed_version, s.attempts, s.last_error, s.updated_at,
+                CASE s.kind WHEN 'credential' THEN (SELECT c.method || ' ' || c.external_id FROM credential c WHERE c.id = s.ref_id) ELSE 'hồ sơ' END AS what
+         FROM terminal_sync s JOIN terminal t ON t.id = s.terminal_id
+         WHERE (s.kind = 'party' AND s.ref_id = ?1)
+            OR (s.kind = 'credential' AND s.ref_id IN (SELECT id FROM credential WHERE party_id = ?1))
+         ORDER BY t.pump_id, s.kind DESC, s.ref_id",
+        &[&party_id],
+    )
+}
+
+/// Đẩy lại xuống máy chấm công ngay (thủ công, kể cả dòng đã đẩy rồi): về `pending`, coi như chưa đẩy lần nào, đến hạn ngay. `party_id` rỗng là tất cả. Trả số dòng đã đổi.
+pub fn terminal_sync_retry(path: &str, party_id: Option<i64>) -> Result<usize, String> {
+    let conn = rusqlite::Connection::open(path).map_err(|e| format!("không mở được {path}: {e}"))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let now = i64::try_from(now_ms()).unwrap_or(0);
+    conn.execute(
+        "UPDATE terminal_sync SET state = 'pending', next_attempt_at = ?1, attempts = 0, pushed_version = 0, last_error = NULL
+         WHERE state IN ('pending','failed','dead','synced')
+           AND (?2 IS NULL OR (kind = 'party' AND ref_id = ?2)
+                OR (kind = 'credential' AND ref_id IN (SELECT id FROM credential WHERE party_id = ?2)))",
+        rusqlite::params![now, party_id],
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Xoá THỦ CÔNG một người hoặc xe khỏi các máy chấm công (hồ sơ, thẻ, khuôn mặt). Dữ liệu trên server và trong DB của trạm giữ nguyên.
+/// Máy nào xoá xong thì bỏ các dòng đẩy tương ứng, để dịch vụ không tự đẩy lại cho tới khi người đó được sửa trên server.
+pub fn remove_party_from_terminals(path: &str, party_id: i64) -> Result<Vec<StepOutcome>, String> {
+    let (person, terminals) = {
+        let conn = open_db(path)?;
+        let party = query_rows(&conn, "SELECT id, kind, code, name, plate, status, valid_from, valid_to, version FROM party WHERE id = ?1", &[&party_id])?
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("không có người hoặc xe {party_id}"))?;
+        let credentials = query_rows(&conn, "SELECT id, method, external_id, status, version FROM credential WHERE party_id = ?1", &[&party_id])?;
+        // Chỉ các máy đã (hoặc đang chờ) nhận người này; chưa có dòng nào thì thử mọi máy.
+        let mut rows = query_rows(
+            &conn,
+            "SELECT DISTINCT t.id, t.host, t.port, t.https, t.username, t.password, t.version FROM terminal t
+             JOIN terminal_sync s ON s.terminal_id = t.id
+             WHERE (s.kind = 'party' AND s.ref_id = ?1) OR (s.kind = 'credential' AND s.ref_id IN (SELECT id FROM credential WHERE party_id = ?1))",
+            &[&party_id],
+        )?;
+        if rows.is_empty() {
+            rows = query_rows(&conn, "SELECT id, host, port, https, username, password, version FROM terminal", &[])?;
+        }
+        let person: PersonEntry = serde_json::from_value(json!({
+            "id": party["id"], "kind": party["kind"], "code": party["code"], "name": party["name"], "plate": party["plate"],
+            "status": party["status"], "valid_from": party["valid_from"], "valid_to": party["valid_to"], "version": party["version"],
+            "credentials": credentials.iter().map(|c| json!({
+                "id": c["id"], "method": c["method"], "external_id": c["external_id"], "status": c["status"], "version": c["version"],
+            })).collect::<Vec<_>>(),
+        }))
+        .map_err(|e| format!("dữ liệu người không đọc được: {e}"))?;
+        let terminals: Vec<TerminalEntry> = rows
+            .iter()
+            .map(|t| TerminalEntry {
+                id: t["id"].as_str().unwrap_or("").to_string(),
+                host: t["host"].as_str().unwrap_or("").to_string(),
+                port: u32::try_from(t["port"].as_i64().unwrap_or(80)).unwrap_or(80),
+                https: t["https"].as_i64() == Some(1),
+                username: t["username"].as_str().unwrap_or("").to_string(),
+                password: t["password"].as_str().unwrap_or("").to_string(),
+                version: u64::try_from(t["version"].as_i64().unwrap_or(0)).unwrap_or(0),
+            })
+            .collect();
+        (person, terminals)
+    };
+
+    let outcomes = run_person_steps(&person, &terminals, true);
+
+    // Máy nào mọi bước đều xong thì bỏ các dòng đẩy của người này trên máy đó.
+    let conn = rusqlite::Connection::open(path).map_err(|e| format!("không mở được {path}: {e}"))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    for terminal in &terminals {
+        if outcomes.iter().filter(|o| o.terminal == terminal.id).all(|o| o.ok) {
+            conn.execute(
+                "DELETE FROM terminal_sync WHERE terminal_id = ?1
+                   AND ((kind = 'party' AND ref_id = ?2) OR (kind = 'credential' AND ref_id IN (SELECT id FROM credential WHERE party_id = ?2)))",
+                rusqlite::params![terminal.id, party_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(outcomes)
+}
+
+// ---------- danh sách người đang nằm trên máy chấm công ----------
+
+/// Máy chấm công của trạm theo `terminal_id` (đọc từ DB của dịch vụ, có cả mật khẩu để đăng nhập máy).
+fn load_terminal(path: &str, terminal_id: &str) -> Result<TerminalEntry, String> {
+    let conn = open_db(path)?;
+    let rows = query_rows(&conn, "SELECT id, host, port, https, username, password, version FROM terminal WHERE id = ?1", &[&terminal_id])?;
+    let t = rows.first().ok_or_else(|| format!("không có máy chấm công {terminal_id}"))?;
+    Ok(TerminalEntry {
+        id: t["id"].as_str().unwrap_or("").to_string(),
+        host: t["host"].as_str().unwrap_or("").to_string(),
+        port: u32::try_from(t["port"].as_i64().unwrap_or(80)).unwrap_or(80),
+        https: t["https"].as_i64() == Some(1),
+        username: t["username"].as_str().unwrap_or("").to_string(),
+        password: t["password"].as_str().unwrap_or("").to_string(),
+        version: u64::try_from(t["version"].as_i64().unwrap_or(0)).unwrap_or(0),
+    })
+}
+
+/// Tìm kiếm có phân trang của ISAPI (`UserInfo/Search`, `CardInfo/Search`): trả mọi dòng của máy.
+fn isapi_search(http: &UreqHttp, path: &str, cond_key: &str, result_key: &str, list_key: &str) -> Result<Vec<Value>, String> {
+    const PAGE: usize = 30;
+    const MAX_ROWS: usize = 5_000;
+    let mut all: Vec<Value> = Vec::new();
+    loop {
+        let body = json!({ cond_key: { "searchID": "dev-console", "searchResultPosition": all.len(), "maxResults": PAGE } });
+        let request = HttpRequest {
+            method: HttpMethod::Post,
+            path: path.to_string(),
+            body: Body::Bytes { content_type: "application/json".to_string(), data: body.to_string().into_bytes() },
+            timeout: DurationMs(15_000),
+        };
+        let response = http.send(&request).map_err(|e| e.to_string())?;
+        match response.status {
+            200..=299 => {}
+            401 => return Err("sai tên đăng nhập hoặc mật khẩu máy chấm công (HTTP 401)".to_string()),
+            status => return Err(format!("máy trả HTTP {status}: {}", String::from_utf8_lossy(&response.body).chars().take(200).collect::<String>())),
+        }
+        let parsed: Value = serde_json::from_slice(&response.body).map_err(|e| format!("máy trả dữ liệu không đọc được: {e}"))?;
+        let node = &parsed[result_key];
+        let page_rows = node[list_key].as_array().cloned().unwrap_or_default();
+        let got = page_rows.len();
+        all.extend(page_rows);
+        if got == 0 || node["responseStatusStrg"] != "MORE" || all.len() >= MAX_ROWS {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// ĐỌC danh sách người, xe đang có trên một máy chấm công (chỉ đọc) và so với danh mục của trạm.
+/// Mỗi dòng có `status`: `khop`, `thieu_tren_may` (danh mục có mà máy chưa có), `thua_tren_may` (máy có mà danh mục không có),
+/// `lech` (có ở cả hai nhưng tên, thẻ hoặc khuôn mặt khác nhau; `diffs` nói khác ở đâu).
+pub fn terminal_directory(path: &str, terminal_id: &str) -> Result<Value, String> {
+    let terminal = load_terminal(path, terminal_id)?;
+    let http = UreqHttp::new(logic::endpoint(&terminal)?);
+    let users = isapi_search(&http, "/ISAPI/AccessControl/UserInfo/Search?format=json", "UserInfoSearchCond", "UserInfoSearch", "UserInfo")?;
+    let cards = isapi_search(&http, "/ISAPI/AccessControl/CardInfo/Search?format=json", "CardInfoSearchCond", "CardInfoSearch", "CardInfo")?;
+
+    // Danh mục của trạm: người, thẻ còn hiệu lực, khuôn mặt còn hiệu lực.
+    let conn = open_db(path)?;
+    let parties = query_rows(
+        &conn,
+        "SELECT p.id, p.code, p.kind, p.name, p.plate, p.status,
+                (SELECT COUNT(*) FROM credential c WHERE c.party_id = p.id AND c.method = 'face' AND c.status = 'active') AS faces
+         FROM party p",
+        &[],
+    )?;
+    let local_cards = query_rows(&conn, "SELECT p.code, c.external_id FROM credential c JOIN party p ON p.id = c.party_id WHERE c.method = 'card' AND c.status = 'active'", &[])?;
+    let expected: std::collections::HashSet<String> = query_rows(
+        &conn,
+        "SELECT DISTINCT p.code FROM terminal_sync s JOIN party p ON p.id = s.ref_id WHERE s.kind = 'party' AND s.terminal_id = ?1 AND p.status = 'active'",
+        &[&terminal_id],
+    )?
+    .iter()
+    .filter_map(|r| r["code"].as_str().map(str::to_string))
+    .collect();
+
+    let cards_on_device = |code: &str| -> Vec<String> {
+        let mut list: Vec<String> = cards.iter().filter(|c| c["employeeNo"] == code).filter_map(|c| c["cardNo"].as_str().map(str::to_string)).collect();
+        list.sort();
+        list
+    };
+    let cards_in_catalog = |code: &str| -> Vec<String> {
+        let mut list: Vec<String> = local_cards.iter().filter(|c| c["code"] == code).filter_map(|c| c["external_id"].as_str().map(str::to_string)).collect();
+        list.sort();
+        list
+    };
+
+    let mut rows: Vec<Value> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for user in &users {
+        let code = user["employeeNo"].as_str().unwrap_or("").to_string();
+        let name = user["name"].as_str().unwrap_or("").to_string();
+        let faces = user["numOfFace"].as_i64().unwrap_or(0);
+        let device_cards = cards_on_device(&code);
+        seen.insert(code.clone());
+        let local = parties.iter().find(|p| p["code"] == code.as_str());
+        let (status, diffs, local_name, kind) = match local {
+            None => ("thua_tren_may", Vec::<String>::new(), Value::Null, Value::Null),
+            // Người đã bị ngưng, cấm hoặc xóa: không được nằm trên máy nữa.
+            Some(p) if p["status"] != "active" => ("thua_tren_may", vec![format!("trạng thái trong danh mục: {}", p["status"].as_str().unwrap_or("?"))], p["name"].clone(), p["kind"].clone()),
+            Some(p) => {
+                let mut diffs = Vec::new();
+                let local_name = p["name"].as_str().unwrap_or("");
+                let plate = p["plate"].as_str().unwrap_or("");
+                if !same_text(&name, local_name) && !(p["kind"] == "vehicle" && same_text(&name, plate)) {
+                    diffs.push(format!("tên: máy '{name}', danh mục '{local_name}'"));
+                }
+                let catalog_cards = cards_in_catalog(&code);
+                if device_cards != catalog_cards {
+                    diffs.push(format!("thẻ: máy [{}], danh mục [{}]", device_cards.join(", "), catalog_cards.join(", ")));
+                }
+                let catalog_faces = p["faces"].as_i64().unwrap_or(0);
+                if (faces > 0) != (catalog_faces > 0) {
+                    diffs.push(format!("khuôn mặt: máy {faces}, danh mục {catalog_faces}"));
+                }
+                (if diffs.is_empty() { "khop" } else { "lech" }, diffs, p["name"].clone(), p["kind"].clone())
+            }
+        };
+        rows.push(json!({ "code": code, "device_name": name, "catalog_name": local_name, "kind": kind, "device_cards": device_cards, "faces": faces, "status": status, "diffs": diffs }));
+    }
+    for p in &parties {
+        let code = p["code"].as_str().unwrap_or("").to_string();
+        if expected.contains(&code) && !seen.contains(&code) {
+            rows.push(json!({
+                "code": code, "device_name": null, "catalog_name": p["name"], "kind": p["kind"], "device_cards": [], "faces": 0,
+                "status": "thieu_tren_may", "diffs": [],
+            }));
+        }
+    }
+    Ok(json!({ "terminal": terminal.id, "host": terminal.host, "users": users.len(), "cards": cards.len(), "rows": rows }))
+}
+
+/// Xoá một người đang nằm trên máy chấm công mà danh mục không có (hồ sơ, thẻ, khuôn mặt). Chỉ động tới MỘT máy.
+pub fn terminal_remove_user(path: &str, terminal_id: &str, employee_no: &str) -> Result<Vec<StepOutcome>, String> {
+    let terminal = load_terminal(path, terminal_id)?;
+    let http = UreqHttp::new(logic::endpoint(&terminal)?);
+    let cards = isapi_search(&http, "/ISAPI/AccessControl/CardInfo/Search?format=json", "CardInfoSearchCond", "CardInfoSearch", "CardInfo")?;
+    let users = isapi_search(&http, "/ISAPI/AccessControl/UserInfo/Search?format=json", "UserInfoSearchCond", "UserInfoSearch", "UserInfo")?;
+    let user = users.iter().find(|u| u["employeeNo"] == employee_no).ok_or_else(|| format!("máy không có người {employee_no}"))?;
+    let mut credentials: Vec<Value> = cards
+        .iter()
+        .filter(|c| c["employeeNo"] == employee_no)
+        .filter_map(|c| c["cardNo"].as_str())
+        .enumerate()
+        .map(|(i, card)| json!({ "id": i + 1, "method": "card", "external_id": card, "status": "active", "version": 1 }))
+        .collect();
+    if user["numOfFace"].as_i64().unwrap_or(0) > 0 {
+        credentials.push(json!({ "id": 9_999, "method": "face", "external_id": employee_no, "status": "active", "version": 1 }));
+    }
+    let person: PersonEntry = serde_json::from_value(json!({
+        "id": 1, "kind": "driver", "code": employee_no, "name": user["name"], "status": "active", "version": 1, "credentials": credentials,
+    }))
+    .map_err(|e| format!("không dựng được người cần xoá: {e}"))?;
+    Ok(run_person_steps(&person, std::slice::from_ref(&terminal), true))
 }
 
 /// Gửi lại outbox ngay: dòng `dead` về `pending` (luật của DB cho phép, do người vận hành bấm), dòng chờ thì đến hạn ngay.
@@ -376,10 +754,14 @@ pub fn session_list(path: &str, pump_id: Option<i64>, state: Option<String>, lim
         &conn,
         "SELECT f.id, f.pump_id, f.pump_name, f.state, f.paired_at, f.closed_at,
                 d.code AS driver_code, d.name AS driver, v.code AS vehicle_code, v.name AS vehicle, v.plate,
-                a.pumped_ml, a.seq AS sale_seq
+                a.pumped_ml, a.seq AS sale_seq,
+                COALESCE(os.status, oc.status) AS sync_status, COALESCE(os.sent_at, oc.sent_at) AS synced_at,
+                COALESCE(os.last_error, oc.last_error) AS sync_error
          FROM fuel_session f
          LEFT JOIN party d ON d.id = f.driver_id LEFT JOIN party v ON v.id = f.vehicle_id
          LEFT JOIN sale a ON a.session_id = f.id
+         LEFT JOIN outbox os ON os.topic = 'sale.completed' AND os.idempotency_key = 'sale:' || f.pump_id || ':' || a.seq
+         LEFT JOIN outbox oc ON oc.topic = 'session.closed' AND oc.idempotency_key = 'session:' || f.id || ':closed'
          WHERE (?1 < 0 OR f.pump_id = ?1) AND (?2 = '' OR f.state = ?2)
          ORDER BY f.id DESC LIMIT ?3",
         &[&pump, &state, &limit.clamp(1, 500)],

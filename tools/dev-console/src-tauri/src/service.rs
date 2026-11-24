@@ -175,6 +175,15 @@ pub fn stop(conf_path: &str) -> Result<Value, String> {
     Ok(json!({ "pid": pid, "how": "ép tắt (quá hạn chờ dừng êm)" }))
 }
 
+/// Yêu cầu dịch vụ đồng bộ ngay (không chờ nhịp 60 giây): tạo `sync.flag`, dịch vụ nhận ở vòng kế tiếp.
+pub fn sync_now(conf_path: &str) -> Result<(), String> {
+    if running_pid(conf_path).is_none() {
+        return Err("dịch vụ đang tắt, hãy bật dịch vụ trước".to_string());
+    }
+    let dir = data_dir(conf_path)?;
+    std::fs::write(dir.join("sync.flag"), b"sync").map_err(|e| format!("không ghi được sync.flag: {e}"))
+}
+
 /// `lines` dòng cuối của nhật ký dịch vụ.
 pub fn log_tail(conf_path: &str, lines: usize) -> Result<Vec<String>, String> {
     let path = data_dir(conf_path)?.join("service.log");
@@ -364,5 +373,126 @@ pub fn cloud_check(conf_path: &str, db_path: Option<&str>) -> Result<Value, Stri
         "local_cursor": cursor,
         "server_cursor": server_cursor,
         "pending_changes": pending_changes,
+    }))
+}
+
+/// Máy chấm công có mở được kết nối TCP không (thăm dò nhanh, không đăng nhập).
+fn tcp_reachable(host: &str, port: i64) -> bool {
+    use std::net::ToSocketAddrs;
+    let Ok(port) = u16::try_from(port) else { return false };
+    let Ok(mut addrs) = (host, port).to_socket_addrs() else { return false };
+    addrs.any(|addr| std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1200)).is_ok())
+}
+
+/// Một cái nhìn cho tab Dịch vụ và Dashboard: từng trụ (bộ số, máy chấm công có tới được không, đã đẩy danh mục xuống máy chưa),
+/// dữ liệu local, dữ liệu trên server, đã đồng bộ chưa. Mật khẩu không bao giờ có trong kết quả.
+pub fn sync_overview(conf_path: &str, db_path: &str) -> Result<Value, String> {
+    let local = ops::sync_local(db_path)?;
+    let pumps = ops::pumps_overview(db_path)?;
+    let runtime = pump_runtime(conf_path);
+
+    // Thăm dò các máy chấm công song song để không chờ lâu.
+    let reachable: Vec<bool> = std::thread::scope(|scope| {
+        let handles: Vec<_> = pumps
+            .iter()
+            .map(|pump| {
+                let host = pump["terminal_host"].as_str().unwrap_or("").to_string();
+                let port = pump["terminal_port"].as_i64().unwrap_or(80);
+                scope.spawn(move || !host.is_empty() && tcp_reachable(&host, port))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or(false)).collect()
+    });
+
+    let sync_count = |terminal: &str, state: &str| -> i64 {
+        local["terminal_sync"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["terminal_id"] == terminal && row["state"] == state)
+            .map(|row| row["n"].as_i64().unwrap_or(0))
+            .sum()
+    };
+    let devices: Vec<Value> = pumps
+        .iter()
+        .zip(reachable)
+        .map(|(pump, terminal_up)| {
+            let id = pump["id"].as_i64().unwrap_or(0);
+            let terminal_id = pump["terminal_id"].as_str().unwrap_or("");
+            let (state, mut note) = runtime.get(&id).cloned().unwrap_or_else(|| ("chưa rõ".to_string(), String::new()));
+            // Cảnh báo về máy chấm công thuộc thẻ máy chấm công, không phải bộ số.
+            if note.contains("máy chấm công") || note.contains("luồng sự kiện") {
+                note.clear();
+            }
+            let last_error = local["terminal_errors"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|row| row["terminal_id"] == terminal_id)
+                .and_then(|row| row["last_error"].as_str().map(str::to_string));
+            json!({
+                "id": id,
+                "name": pump["name"],
+                "enabled": pump["enabled"],
+                "sales_today": pump["sales_today"],
+                "ml_today": pump["ml_today"],
+                "sensor": { "com_port": pump["com_port"], "serial": pump["sensor_serial"], "state": state, "note": note },
+                "terminal": {
+                    "id": terminal_id, "host": pump["terminal_host"], "port": pump["terminal_port"], "reachable": terminal_up,
+                    "synced": sync_count(terminal_id, "synced"), "pending": sync_count(terminal_id, "pending"),
+                    "failed": sync_count(terminal_id, "failed") + sync_count(terminal_id, "dead"), "last_error": last_error,
+                },
+            })
+        })
+        .collect();
+
+    // Phía server: kết nối và danh mục đang có (đã che mật khẩu).
+    let check = cloud_check(conf_path, Some(db_path)).unwrap_or_else(|e| json!({ "reachable": false, "health_error": e }));
+    let catalog = if check["authenticated"] == true { server_config(conf_path, false).ok() } else { None };
+    let mut server_people: Vec<(&str, String)> = Vec::new();
+    if let Some(catalog) = &catalog {
+        for kind in ["drivers", "vehicles"] {
+            for person in catalog[kind].as_array().into_iter().flatten() {
+                server_people.push((kind, person["code"].as_str().unwrap_or("").to_string()));
+            }
+        }
+    }
+    // Máy không tới được thì các mục của máy đó đang CHỜ máy sống lại, không tính là lỗi của người hay xe.
+    let offline: std::collections::HashSet<&str> = devices
+        .iter()
+        .filter(|d| d["terminal"]["reachable"] == false)
+        .filter_map(|d| d["terminal"]["id"].as_str())
+        .collect();
+    let people: Vec<Value> = local["people"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut person| {
+            let kind = if person["kind"] == "driver" { "drivers" } else { "vehicles" };
+            let code = person["code"].as_str().unwrap_or("").to_string();
+            person["on_server"] = json!(server_people.iter().any(|(k, c)| *k == kind && *c == code));
+            let (mut waiting_offline, mut rejected) = (0, 0);
+            for row in local["unsynced_party"].as_array().into_iter().flatten().filter(|r| r["party_id"] == person["id"]) {
+                if offline.contains(row["terminal_id"].as_str().unwrap_or("")) {
+                    waiting_offline += 1;
+                } else if row["state"] == "failed" || row["state"] == "dead" {
+                    rejected += 1;
+                }
+            }
+            person["terminals_offline"] = json!(waiting_offline);
+            person["terminals_failed"] = json!(rejected);
+            person
+        })
+        .collect();
+
+    Ok(json!({
+        "check": check,
+        "server_counts": catalog.as_ref().map(|c| c["counts"].clone()),
+        "devices": devices,
+        "local": {
+            "counts": local["counts"], "cursor": local["cursor"], "outbox": local["outbox"],
+            "people": people, "sales": local["sales"],
+        },
     }))
 }

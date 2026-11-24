@@ -71,7 +71,17 @@ Muốn đẩy ngay không chờ: chọn người, chọn máy, bấm **Đẩy ng
 ```text
 tools/dev-console/
 ├── README.md
-├── ui/index.html          giao diện (HTML + JS thuần, không cần npm): 3 tab Trạm, Người & xe, Dữ liệu
+├── package.json           Vite + React 19 + Tailwind v4 frontend
+├── vite.config.ts         build ra thư mục ui/
+├── src/
+│   ├── App.tsx            giao diện React 7 tab (Dịch vụ, Dashboard, Phiên đổ, Trạm, Người & xe, DB, Cấu hình)
+│   ├── globals.css        Tailwind v4 theme + dark/light variables chuyển từ admin web
+│   ├── components/        base components (Button, Input, Badge, Card, Table, Dialog, StatCard, StatusBadge...)
+│   └── lib/               tiện ích cn, format, clipboard
+├── ui/                    thư mục nhúng vào Tauri binary lúc build
+│   ├── index.html         tệp SPA đã build từ Vite
+│   ├── index.legacy.html  bản HTML/JS thuần cũ (dự phòng)
+│   └── assets/            CSS và JS đã bundle
 └── src-tauri/
     ├── Cargo.toml         workspace riêng; phụ thuộc crate dự án bằng đường dẫn
     ├── build.rs  tauri.conf.json  icons/

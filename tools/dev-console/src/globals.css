@@ -1,0 +1,407 @@
+@import "tailwindcss";
+
+/*
+ * Tailwind CSS v4
+ * Ứng dụng chỉ có một giao diện sáng, không có dark mode. Biến thể `dark:` được giữ lại (cho các component
+ * shadcn có sẵn lớp dark:) nhưng không có chỗ nào gắn class "dark" nên không bao giờ bật.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =========================================================
+   1. TAILWIND THEME
+   Khai báo token để dùng bằng utility class.
+   Ví dụ: bg-primary, text-success, border-input.
+   ========================================================= */
+
+@theme inline {
+  /* -------------------------
+     Font
+     Khai báo này không tự tải font Inter.
+     ------------------------- */
+
+  --font-sans:
+    "Inter", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* -------------------------
+     Brand: xanh dương, lấy màu sidebar (#1f4e79) làm primary
+     Dùng bg-brand-50 ... bg-brand-950.
+     Đây là màu cố định, không tự đổi theo theme.
+     ------------------------- */
+
+  --color-brand-50: #f1f6fb;
+  --color-brand-100: #e1ecf6;
+  --color-brand-200: #c3d9ec;
+  --color-brand-300: #93bbdc;
+  --color-brand-400: #5e97c6;
+  --color-brand-500: #3a78ad;
+  --color-brand-600: #2a6296;
+  --color-brand-700: #1f4e79;
+  --color-brand-800: #1a3f62;
+  --color-brand-900: #16324d;
+  --color-brand-950: #0c2a47;
+
+  /* -------------------------
+     Background và nội dung
+     ------------------------- */
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  /* -------------------------
+     Primary: hành động chính
+     ------------------------- */
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-subtle-foreground: var(--primary-subtle-foreground);
+  --color-primary-border: var(--primary-border);
+
+  /* -------------------------
+     Secondary: hành động phụ
+     ------------------------- */
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
+
+  /* -------------------------
+     Muted: vùng và nội dung phụ
+     ------------------------- */
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  /* -------------------------
+     Accent: hover, chọn, nhấn nhẹ
+     ------------------------- */
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  /* -------------------------
+     Viền, input và focus
+     ------------------------- */
+
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+
+  --color-input: var(--input);
+  --color-input-background: var(--input-background);
+  --color-placeholder: var(--placeholder);
+
+  --color-ring: var(--ring);
+
+  /* -------------------------
+     Link
+     ------------------------- */
+
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+
+  /* -------------------------
+     Disabled
+     ------------------------- */
+
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+
+  /* -------------------------
+     Success: thành công
+     ------------------------- */
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+
+  --color-success-subtle: var(--success-subtle);
+  --color-success-subtle-foreground: var(--success-subtle-foreground);
+  --color-success-border: var(--success-border);
+
+  /* -------------------------
+     Warning: cảnh báo
+     ------------------------- */
+
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-subtle-foreground: var(--warning-subtle-foreground);
+  --color-warning-border: var(--warning-border);
+
+  /* -------------------------
+     Info: thông tin
+     ------------------------- */
+
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+
+  --color-info-subtle: var(--info-subtle);
+  --color-info-subtle-foreground: var(--info-subtle-foreground);
+  --color-info-border: var(--info-border);
+
+  /* -------------------------
+     Destructive: lỗi, từ chối, xóa
+     Tên này tương thích quy ước shadcn/ui.
+     ------------------------- */
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-destructive-subtle-foreground:
+    var(--destructive-subtle-foreground);
+  --color-destructive-border: var(--destructive-border);
+
+  /* -------------------------
+     Sidebar
+     ------------------------- */
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* -------------------------
+     Overlay
+     ------------------------- */
+
+  --color-overlay: var(--overlay);
+
+  /* -------------------------
+     Border radius
+     ------------------------- */
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* =========================================================
+   2. MÀU GIAO DIỆN (chỉ một giao diện sáng)
+   ========================================================= */
+
+:root {
+  color-scheme: light;
+
+  --radius: 0.625rem;
+
+  /* Nền ứng dụng: xám rất nhạt */
+  --background: #f6f8f9;
+  --foreground: #0f172a;
+
+  /* Card, bảng, form */
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+
+  /* Dropdown, popover */
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+
+  /* Nút chính */
+  --primary: #1f4e79;
+  --primary-foreground: #ffffff;
+  --primary-hover: #1a3f62;
+  --primary-active: #16324d;
+
+  /* Vùng nhấn nhẹ theo brand */
+  --primary-subtle: #f1f6fb;
+  --primary-subtle-foreground: #1a3f62;
+  --primary-border: #c3d9ec;
+
+  /* Nút phụ */
+  --secondary: #f1f5f9;
+  --secondary-foreground: #334155;
+  --secondary-hover: #e2e8f0;
+
+  /* Header bảng, vùng phụ, mô tả */
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+
+  /* Hover nhẹ */
+  --accent: #e1ecf6;
+  --accent-foreground: #16324d;
+
+  /* Viền layout nhẹ; viền input đậm hơn */
+  --border: #e2e8f0;
+  --border-strong: #94a3b8;
+
+  --input: #94a3b8;
+  --input-background: #ffffff;
+  --placeholder: #64748b;
+
+  /* Focus */
+  --ring: #1f4e79;
+
+  /* Link */
+  --link: #1f4e79;
+  --link-hover: #16324d;
+
+  /* Disabled */
+  --disabled: #e2e8f0;
+  --disabled-foreground: #64748b;
+
+  /* Thành công */
+  --success: #15803d;
+  --success-foreground: #ffffff;
+
+  --success-subtle: #f0fdf4;
+  --success-subtle-foreground: #166534;
+  --success-border: #bbf7d0;
+
+  /* Cảnh báo */
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+
+  --warning-subtle: #fffbeb;
+  --warning-subtle-foreground: #92400e;
+  --warning-border: #fde68a;
+
+  /* Thông tin */
+  --info: #1d4ed8;
+  --info-foreground: #ffffff;
+
+  --info-subtle: #eff6ff;
+  --info-subtle-foreground: #1e40af;
+  --info-border: #bfdbfe;
+
+  /* Lỗi / nguy hiểm */
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --destructive-hover: #991b1b;
+
+  --destructive-subtle: #fef2f2;
+  --destructive-subtle-foreground: #991b1b;
+  --destructive-border: #fecaca;
+
+  /* Sidebar */
+  --sidebar: #1f4e79;
+  --sidebar-foreground: #e6eef7;
+
+  --sidebar-primary: #9cc9f2;
+  --sidebar-primary-foreground: #12304d;
+
+  --sidebar-accent: #2f6aa3;
+  --sidebar-accent-foreground: #ffffff;
+
+  --sidebar-muted-foreground: #b4c9de;
+
+  --sidebar-border: #2c5f8f;
+  --sidebar-ring: #9cc9f2;
+
+  /* Lớp phủ modal */
+  --overlay: #0f172a;
+
+  /* Vùng chọn văn bản */
+  --selection: #c3d9ec;
+  --selection-foreground: #0c2a47;
+}
+
+/* =========================================================
+   3. BASE STYLES
+   Không ép font-weight trên tất cả phần tử.
+   ========================================================= */
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+
+  ::selection {
+    background-color: var(--selection);
+    color: var(--selection-foreground);
+  }
+}
+
+/* ---- Trang đăng nhập: nền gradient nhạt và các khối trôi (màu thương hiệu BIWASE) ---- */
+.login-backdrop {
+  background:
+    radial-gradient(60rem 40rem at 10% 0%, rgb(0 174 239 / 0.14), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 100%, rgb(64 65 150 / 0.16), transparent 60%),
+    #f6f8fb;
+}
+
+.login-block {
+  position: absolute;
+  bottom: -120px;
+  border-radius: 18%;
+  opacity: 0;
+  animation-name: login-block-float;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.login-block-indigo {
+  background: rgb(64 65 150 / 0.16);
+}
+.login-block-cyan {
+  background: rgb(0 174 239 / 0.18);
+}
+.login-block-orange {
+  background: rgb(245 134 52 / 0.2);
+}
+
+@keyframes login-block-float {
+  0% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-115vh) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-block {
+    animation: none;
+    opacity: 0.6;
+    bottom: 30%;
+  }
+}
+
+@keyframes fade-in-late {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Dev-console: mọi vùng cuộn được nhưng không hiện thanh cuộn */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
