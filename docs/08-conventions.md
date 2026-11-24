@@ -115,6 +115,30 @@ Nhờ vậy test mốc 20 giây, 60 giây chạy tức thì với `ManualClock`.
 - Doc `///` cho mọi item `pub`; ghi rõ input, output, khi nào lỗi.
 - Đổi hiểu biết về giao thức hoặc kiến trúc thì cập nhật tài liệu liên quan trong cùng commit.
 
+### Viết tài liệu hướng dẫn: theo style của `docs/huong-dan-trien-khai.html`
+
+Mọi tài liệu mới viết cho người đọc (hướng dẫn cài đặt, vận hành, quy trình, giải thích luồng) **lấy file
+[`huong-dan-trien-khai.html`](huong-dan-trien-khai.html) làm mẫu**. Tài liệu `.md` cũ giữ nguyên; khi viết lại hoặc mở rộng đáng kể thì chuyển sang style này.
+
+**Hình thức**
+- Một file HTML độc lập trong `docs/`, không phụ thuộc thư viện hay font ngoài (mở được khi không có mạng, in được).
+- Bảng màu và bố cục lấy từ trang admin: thanh bên xanh `#1f4e79` có mục lục (làm nổi mục đang đọc), nền `#f6f8f9`,
+  thẻ trắng viền `#e2e8f0` bo góc, chữ Inter hoặc font hệ thống. Chỉ giao diện sáng. Dùng đúng các biến màu `:root` của file mẫu,
+  không tự chế màu mới.
+- Nhãn trạng thái dùng lại `badge` (ok, warn, bad, info, off), hộp lưu ý dùng `note` (info, warn, bad, ok), lệnh nằm trong
+  khối `cmd` có nút **Sao chép**, bảng dùng `tw` (tiêu đề chữ hoa, nền xám nhạt).
+- Nội dung phụ thuộc hệ điều hành thì dùng nút chọn Windows/Linux dùng chung cả trang (`win-only`, `lin-only`), không viết hai bản.
+- Chạy được trên điện thoại (thanh bên thu lại) và có kiểu in (`@media print`).
+
+**Cách viết**
+- Tiếng Việt, câu ngắn, giữ nguyên thuật ngữ kỹ thuật tiếng Anh (token, service, schema...).
+- Sắp theo hành trình người đọc: tổng quan có sơ đồ → chuẩn bị (danh sách có ô tick) → các bước đánh số → kiểm tra đã xong chưa →
+  vận hành (đổi, cập nhật, quay lại, gỡ) → xử lý sự cố (bảng triệu chứng, nguyên nhân, cách xử) → phụ lục tra cứu (đường dẫn, lệnh nhanh, phân quyền).
+- Mỗi bước nói rõ **làm gì, ra kết quả gì, sai thì thấy gì**. Việc nguy hiểm (mất dữ liệu, khóa chỉ hiện một lần, xóa) đặt trong hộp `note bad` hoặc `warn`.
+- Lệnh và đường dẫn phải **đúng với script và code đang có**: chạy thử hoặc đối chiếu trước khi ghi. Cái gì chưa kiểm chứng trên máy thật thì ghi rõ là chưa.
+- Không đưa mật khẩu, khóa, token thật vào tài liệu; dùng chỗ trống như `<khóa API>`.
+- Đổi script hoặc hành vi thì sửa tài liệu trong cùng commit (như quy tắc ở trên).
+
 ## 10. Thêm thư viện
 
 1. Khai báo version ở `[workspace.dependencies]` của `Cargo.toml` gốc, crate con dùng `ten.workspace = true`.

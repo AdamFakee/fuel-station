@@ -8,6 +8,7 @@
     Cấu hình  : C:\ProgramData\FuelStation\edge.conf            (chỉ Administrators và SYSTEM đọc được)
     Dữ liệu   : C:\ProgramData\FuelStation\data                 (edge.db, edge.pid, stop.flag, sync.flag, service.log)
   Cập nhật phần mềm chỉ thay file chạy, KHÔNG đụng cấu hình và dữ liệu.
+  Script này chỉ lo dịch vụ. Ứng dụng xem và hỗ trợ (dev-console) cài riêng bằng install-console.ps1, ở thư mục khác.
 
   Cần: chạy PowerShell bằng quyền Administrator và cài sẵn NSSM (https://nssm.cc) trong PATH, hoặc truyền -NssmPath.
 
@@ -21,15 +22,26 @@
 
 .EXAMPLE
   .\install.ps1 -Action rollback
+
+.EXAMPLE
+  # Đặt hoặc đổi khóa API (khóa lấy từ trang Trạng thái trạm trên admin; hiện hộp nhập, không hiện ra màn hình)
+  .\install.ps1 -Action set-token
+
+.EXAMPLE
+  # Cài lần đầu bằng cách bấm đúp hoặc chạy không tham số: hiện cửa sổ hỏi địa chỉ server, mã trạm, khóa API và
+  # có cài Fuel Station Console (dev-console) hay không (mặc định: có)
+  .\install.ps1
+
+.EXAMPLE
+  # Cài không hỏi gì, không cài dev-console
+  .\install.ps1 -ServerUrl https://server.example.com -StationId TRAM-01 -Console no -NoPrompt
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('install', 'uninstall', 'rollback')]
+    [ValidateSet('install', 'uninstall', 'rollback', 'set-token')]
     [string]$Action = 'install',
     # File edge-service.exe mới (mặc định: cạnh script, hoặc target\release của dự án)
     [string]$ExePath,
-    # File dev-console.exe (tùy chọn, chép cạnh edge-service để dùng khi cần xem, hỗ trợ từ xa)
-    [string]$DevConsolePath,
     [string]$ServerUrl,
     [string]$StationId,
     # Khóa API của trạm. Không truyền thì lấy từ biến môi trường EDGE_TOKEN, không có thì hỏi.
@@ -38,7 +50,14 @@ param(
     # Khi gỡ: xóa luôn cấu hình và dữ liệu (mặc định giữ lại)
     [switch]$PurgeData,
     # Ghi đè edge.conf đã có
-    [switch]$ForceConf
+    [switch]$ForceConf,
+    # Có cài kèm Fuel Station Console (dev-console) hay không: ask (hiện hộp hỏi, mặc định chọn có), yes, no
+    [ValidateSet('ask', 'yes', 'no')]
+    [string]$Console = 'ask',
+    # File dev-console.exe (mặc định: cạnh script). Cài bằng install-console.ps1, vào thư mục riêng của nó.
+    [string]$ConsoleExePath,
+    # Không hiện cửa sổ hỏi: thiếu thông tin bắt buộc thì báo lỗi, chưa chọn dev-console thì coi là có
+    [switch]$NoPrompt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,6 +113,146 @@ function Resolve-NewExe {
     throw 'Khong tim thay edge-service.exe moi. Truyen -ExePath <duong dan>.'
 }
 
+# ---------- Hộp nhập: hiện cửa sổ khi chạy trên máy có giao diện, không thì hỏi trong cửa sổ lệnh ----------
+function Test-CanShowGui {
+    if ($NoPrompt) { return $false }
+    try {
+        if (-not [Environment]::UserInteractive) { return $false }
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+        return $true
+    } catch { return $false }
+}
+
+function Read-PlainFromSecure($secure) {
+    [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+}
+
+# Cửa sổ cài đặt: các ô còn thiếu của edge.conf (chỉ cài lần đầu) và lựa chọn cài dev-console (mặc định có). Bấm Hủy trả về $null.
+function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server, [string]$Station) {
+    $form = New-Object Windows.Forms.Form
+    $form.Text = 'Cài đặt Fuel Station Edge'
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.TopMost = $true
+    $form.Font = New-Object Drawing.Font('Segoe UI', 10)
+    $width = 460
+    $y = 16
+    $boxes = @{}
+    if ($AskConf) {
+        $intro = New-Object Windows.Forms.Label
+        $intro.Text = 'Nhập thông tin của trạm. Khóa API do trang admin cấp (Trạng thái trạm & Đồng bộ).'
+        $intro.SetBounds(16, $y, $width - 32, 40)
+        $form.Controls.Add($intro)
+        $y += 48
+        foreach ($field in @(@('server', 'Địa chỉ server (ví dụ https://server.example.com)', $Server, $false), @('station', 'Mã trạm (station_id)', $Station, $false), @('token', 'Khóa API của trạm', '', $true))) {
+            $label = New-Object Windows.Forms.Label
+            $label.Text = $field[1]
+            $label.SetBounds(16, $y, $width - 32, 22)
+            $form.Controls.Add($label)
+            $y += 24
+            $box = New-Object Windows.Forms.TextBox
+            $box.Text = $field[2]
+            $box.UseSystemPasswordChar = $field[3]
+            $box.SetBounds(16, $y, $width - 32, 28)
+            $form.Controls.Add($box)
+            $boxes[$field[0]] = $box
+            $y += 40
+        }
+    }
+    $check = $null
+    if ($AskConsole) {
+        $check = New-Object Windows.Forms.CheckBox
+        $check.Text = 'Cài kèm Fuel Station Console (ứng dụng xem và hỗ trợ tại trạm)'
+        $check.Checked = $true
+        $check.SetBounds(16, $y, $width - 32, 28)
+        $form.Controls.Add($check)
+        $y += 40
+    }
+    $ok = New-Object Windows.Forms.Button
+    $ok.Text = 'Cài đặt'
+    $ok.SetBounds($width - 220, $y, 96, 32)
+    $ok.DialogResult = [Windows.Forms.DialogResult]::None
+    $cancel = New-Object Windows.Forms.Button
+    $cancel.Text = 'Hủy'
+    $cancel.SetBounds($width - 116, $y, 96, 32)
+    $cancel.DialogResult = [Windows.Forms.DialogResult]::Cancel
+    $form.Controls.Add($ok)
+    $form.Controls.Add($cancel)
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    $form.ClientSize = New-Object Drawing.Size($width, ($y + 52))
+    $ok.Add_Click({
+        if ($AskConf -and (-not $boxes['server'].Text.Trim() -or -not $boxes['station'].Text.Trim() -or -not $boxes['token'].Text.Trim())) {
+            [void][Windows.Forms.MessageBox]::Show('Hãy nhập đủ địa chỉ server, mã trạm và khóa API.', 'Còn thiếu thông tin')
+            return
+        }
+        $form.DialogResult = [Windows.Forms.DialogResult]::OK
+        $form.Close()
+    }.GetNewClosure())
+    if ($AskConf) { $form.ActiveControl = $boxes['token'] }
+    $result = $form.ShowDialog()
+    if ($result -ne [Windows.Forms.DialogResult]::OK) { return $null }
+    $answer = @{ WithConsole = $true }
+    if ($AskConf) {
+        $answer.ServerUrl = $boxes['server'].Text.Trim()
+        $answer.StationId = $boxes['station'].Text.Trim()
+        $answer.Token = ($boxes['token'].Text -replace '\s', '')
+    }
+    if ($check) { $answer.WithConsole = $check.Checked }
+    return $answer
+}
+
+# Hộp nhập riêng một khóa API (cho set-token). Không có giao diện thì hỏi trong cửa sổ lệnh, không hiện ký tự.
+function Read-TokenPrompt {
+    if (Test-CanShowGui) {
+        $form = New-Object Windows.Forms.Form
+        $form.Text = 'Đặt khóa API'
+        $form.StartPosition = 'CenterScreen'
+        $form.FormBorderStyle = 'FixedDialog'
+        $form.MaximizeBox = $false
+        $form.MinimizeBox = $false
+        $form.TopMost = $true
+        $form.Font = New-Object Drawing.Font('Segoe UI', 10)
+        $form.ClientSize = New-Object Drawing.Size(460, 140)
+        $label = New-Object Windows.Forms.Label
+        $label.Text = 'Dán khóa API mới của trạm (lấy từ trang Trạng thái trạm trên admin):'
+        $label.SetBounds(16, 14, 428, 40)
+        $box = New-Object Windows.Forms.TextBox
+        $box.UseSystemPasswordChar = $true
+        $box.SetBounds(16, 58, 428, 28)
+        $ok = New-Object Windows.Forms.Button
+        $ok.Text = 'Đặt khóa'
+        $ok.SetBounds(244, 98, 96, 32)
+        $ok.DialogResult = [Windows.Forms.DialogResult]::OK
+        $cancel = New-Object Windows.Forms.Button
+        $cancel.Text = 'Hủy'
+        $cancel.SetBounds(348, 98, 96, 32)
+        $cancel.DialogResult = [Windows.Forms.DialogResult]::Cancel
+        $form.Controls.AddRange(@($label, $box, $ok, $cancel))
+        $form.AcceptButton = $ok
+        $form.CancelButton = $cancel
+        $form.ActiveControl = $box
+        if ($form.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return '' }
+        return ($box.Text -replace '\s', '')
+    }
+    return (Read-PlainFromSecure (Read-Host 'Khoa API moi cua tram' -AsSecureString))
+}
+
+# Cài kèm Fuel Station Console bằng install-console.ps1 (thư mục riêng, không đụng dịch vụ). Lỗi ở đây không làm hỏng việc cài dịch vụ.
+function Install-ConsoleIfWanted([bool]$Wanted) {
+    if (-not $Wanted) { Write-Host 'Bo qua Fuel Station Console (cai sau bang install-console.ps1).'; return }
+    $installer = Join-Path $PSScriptRoot 'install-console.ps1'
+    $consoleExe = @($ConsoleExePath, (Join-Path $PSScriptRoot 'dev-console.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not (Test-Path $installer) -or -not $consoleExe) {
+        Write-Warning 'Khong tim thay dev-console.exe hoac install-console.ps1 canh script: bo qua Fuel Station Console. Cai sau bang install-console.ps1 -ExePath <duong dan>.'
+        return
+    }
+    try { & $installer -ExePath $consoleExe -CloseRunning } catch { Write-Warning "Khong cai duoc Fuel Station Console: $($_.Exception.Message)" }
+}
+
 function Write-Conf {
     if ((Test-Path $ConfFile) -and -not $ForceConf) {
         Write-Host "Giu nguyen $ConfFile (dung -ForceConf neu muon ghi de)."
@@ -101,10 +260,7 @@ function Write-Conf {
     }
     if (-not $ServerUrl -or -not $StationId) { throw 'Cai lan dau can -ServerUrl va -StationId.' }
     if (-not $Token) { $Token = $env:EDGE_TOKEN }
-    if (-not $Token) {
-        $secure = Read-Host 'Khoa API cua tram (token)' -AsSecureString
-        $Token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    }
+    if (-not $Token) { $Token = Read-TokenPrompt }
     if (-not $Token) { throw 'Thieu token.' }
     $text = @"
 # edge.conf (tao boi deploy\windows\install.ps1). Khong dua tep nay vao git.
@@ -125,11 +281,37 @@ utc_offset_min = 420
 function Install-Edge {
     Assert-Admin; Assert-Nssm
     $new = Resolve-NewExe
+
+    # Hỏi mọi thứ còn thiếu TRƯỚC khi đụng vào máy (hủy là không thay đổi gì): thông tin trạm khi cài lần đầu, và có cài
+    # Fuel Station Console hay không (mặc định có).
+    if (-not $Token) { $script:Token = $env:EDGE_TOKEN }
+    $needConf = (-not (Test-Path $ConfFile)) -or $ForceConf
+    $missingConf = $needConf -and (-not $ServerUrl -or -not $StationId -or -not $Token)
+    $askConsole = ($Console -eq 'ask') -and -not $NoPrompt
+    $wantConsole = ($Console -ne 'no')
+    if (($missingConf -or $askConsole) -and (Test-CanShowGui)) {
+        $answer = Show-SetupDialog $missingConf $askConsole $ServerUrl $StationId
+        if ($null -eq $answer) { Write-Host 'Da huy, khong thay doi gi.'; return }
+        if ($missingConf) { $script:ServerUrl = $answer.ServerUrl; $script:StationId = $answer.StationId; $script:Token = $answer.Token }
+        if ($askConsole) { $wantConsole = $answer.WithConsole }
+    } elseif ($missingConf -and -not $NoPrompt) {
+        # Khong co giao dien (SSH, Server Core): hoi trong cua so lenh
+        if (-not $ServerUrl) { $script:ServerUrl = Read-Host 'Dia chi server (vi du https://server.example.com)' }
+        if (-not $StationId) { $script:StationId = Read-Host 'Ma tram (station_id)' }
+        if (-not $Token) { $script:Token = Read-TokenPrompt }
+        if ($askConsole) { $reply = Read-Host 'Cai kem Fuel Station Console? [Y/n]'; $wantConsole = -not ($reply -match '^(n|no)$') }
+    } elseif ($askConsole) {
+        $reply = Read-Host 'Cai kem Fuel Station Console? [Y/n]'
+        $wantConsole = -not ($reply -match '^(n|no)$')
+    }
+    if ($missingConf -and (-not $ServerUrl -or -not $StationId -or -not $Token)) {
+        throw 'Cai lan dau can dia chi server, ma tram va khoa API (truyen -ServerUrl -StationId va EDGE_TOKEN, hoac de script hien hop nhap).'
+    }
+
     New-Item -ItemType Directory -Force -Path $BinDir, $ConfDir, $DataDir | Out-Null
     Stop-EdgeService
     if (Test-Path $Exe) { Copy-Item $Exe $ExePrev -Force; Write-Host "Giu ban cu lam $ExePrev" }
     Copy-Item $new $Exe -Force
-    if ($DevConsolePath) { Copy-Item $DevConsolePath (Join-Path $BinDir 'dev-console.exe') -Force }
     Write-Conf
 
     if (-not (Test-ServiceInstalled)) {
@@ -160,6 +342,7 @@ function Install-Edge {
 
     Start-EdgeService
     Write-Host "Xong. Cau hinh: $ConfFile | Du lieu: $DataDir | Quay lai ban cu: .\install.ps1 -Action rollback"
+    Install-ConsoleIfWanted $wantConsole
 }
 
 function Uninstall-Edge {
@@ -172,6 +355,36 @@ function Uninstall-Edge {
         Write-Host 'Da go dich vu va XOA cau hinh, du lieu.'
     } else {
         Write-Host "Da go dich vu. Giu lai cau hinh va du lieu o $ConfDir (them -PurgeData neu muon xoa)."
+    }
+}
+
+function Set-EdgeToken {
+    Assert-Admin
+    if (-not (Test-Path $ConfFile)) { throw "Chua co $ConfFile. Hay cai truoc bang -Action install." }
+    if (-not $Token) { $Token = $env:EDGE_TOKEN }
+    if (-not $Token) { $Token = Read-TokenPrompt }
+    $Token = ($Token -replace '\s', '')
+    if (-not $Token) { throw 'Thieu khoa.' }
+    if (-not $Token.StartsWith('edge_')) { Write-Warning 'Khoa do admin cap co dang edge_..., hay kiem tra lai da dan dung.' }
+    # Chi thay dung dong token (hoac them vao cuoi neu chua co), giu nguyen cac dong khac
+    $lines = [IO.File]::ReadAllLines($ConfFile)
+    $out = New-Object Collections.Generic.List[string]
+    $done = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*token\s*=') {
+            if (-not $done) { $out.Add("token = $Token"); $done = $true }
+        } else { $out.Add($line) }
+    }
+    if (-not $done) { $out.Add("token = $Token") }
+    # Ghi de noi dung tai cho de giu nguyen quyen (chi Administrators va SYSTEM)
+    [IO.File]::WriteAllLines($ConfFile, $out, (New-Object Text.UTF8Encoding($false)))
+    Write-Host "Da cap nhat token trong $ConfFile."
+    if (Test-ServiceInstalled) {
+        Stop-EdgeService
+        Start-EdgeService
+        Write-Host 'Da khoi dong lai dich vu. Xem trang Trang thai tram tren admin: tram bao Online la xong.'
+    } else {
+        Write-Host 'Chua co dich vu FuelStationEdge; hay khoi dong edge-service de dung khoa moi.'
     }
 }
 
@@ -191,4 +404,5 @@ switch ($Action) {
     'install' { Install-Edge }
     'uninstall' { Uninstall-Edge }
     'rollback' { Undo-Edge }
+    'set-token' { Set-EdgeToken }
 }

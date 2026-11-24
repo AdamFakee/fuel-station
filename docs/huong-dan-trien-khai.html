@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn triển khai trạm: từ cấp khóa đến chạy thật</title>
+<style>
+  /* Bảng màu lấy từ trang admin (fuel-station-admin): xanh #1f4e79, nền #f6f8f9, thẻ trắng viền #e2e8f0 */
+  :root {
+    --primary: #1f4e79; --primary-hover: #1a3f62; --primary-active: #16324d;
+    --primary-subtle: #f1f6fb; --primary-subtle-fg: #1a3f62; --primary-border: #c3d9ec;
+    --background: #f6f8f9; --foreground: #0f172a; --card: #fff;
+    --muted: #f1f5f9; --muted-fg: #475569; --border: #e2e8f0; --border-strong: #94a3b8;
+    --success: #15803d; --success-subtle: #f0fdf4; --success-fg: #166534; --success-border: #bbf7d0;
+    --warning: #b45309; --warning-subtle: #fffbeb; --warning-fg: #92400e; --warning-border: #fde68a;
+    --info: #1d4ed8; --info-subtle: #eff6ff; --info-fg: #1e40af; --info-border: #bfdbfe;
+    --destructive: #b91c1c; --destructive-subtle: #fef2f2; --destructive-fg: #991b1b; --destructive-border: #fecaca;
+    --sidebar: #1f4e79; --sidebar-fg: #e6eef7; --sidebar-primary: #9cc9f2; --sidebar-accent: #2f6aa3;
+    --sidebar-muted: #b4c9de; --sidebar-border: #2c5f8f;
+    --code-bg: #0c2a47; --code-fg: #e6eef7;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; font: 15px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--background); color: var(--foreground); }
+
+  /* ---------- Sidebar ---------- */
+  aside { position: fixed; inset: 0 auto 0 0; width: 272px; background: var(--sidebar); color: var(--sidebar-fg); display: flex; flex-direction: column; overflow-y: auto; }
+  .brand { padding: 18px 20px; border-bottom: 1px solid var(--sidebar-border); }
+  .brand b { display: block; font-size: 15px; }
+  .brand span { font: 12px ui-monospace, Consolas, monospace; color: var(--sidebar-muted); }
+  .os { padding: 14px 16px; border-bottom: 1px solid var(--sidebar-border); }
+  .os small { display: block; margin-bottom: 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--sidebar-muted); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: rgba(0,0,0,.18); padding: 4px; border-radius: 10px; }
+  .seg button { border: 0; background: none; color: var(--sidebar-fg); font: inherit; font-weight: 500; padding: 7px 0; border-radius: 7px; cursor: pointer; }
+  .seg button.on { background: var(--sidebar-accent); color: #fff; font-weight: 600; }
+  nav { padding: 10px 10px 24px; }
+  nav .group { margin: 14px 10px 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--sidebar-muted); }
+  nav a { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--sidebar-fg); text-decoration: none; font-size: 14px; }
+  nav a:hover { background: rgba(255,255,255,.08); }
+  nav a.on { background: var(--sidebar-accent); color: #fff; font-weight: 600; }
+  nav a i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+  nav a.on i { background: var(--sidebar-primary); color: #12304d; }
+
+  /* ---------- Nội dung ---------- */
+  main { margin-left: 272px; padding: 32px 40px 80px; max-width: 1040px; }
+  .hero { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 26px 28px; margin-bottom: 24px; }
+  .hero h1 { margin: 0 0 6px; font-size: 26px; color: var(--primary-active); letter-spacing: -.01em; }
+  .hero p { margin: 0; color: var(--muted-fg); }
+  section { margin-bottom: 28px; }
+  h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 20px; color: var(--primary-active); }
+  h2 .num { width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  h3 { margin: 18px 0 8px; font-size: 15px; color: var(--foreground); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 14px; }
+  .card > :first-child { margin-top: 0; }
+  .card > :last-child { margin-bottom: 0; }
+  p { margin: 0 0 10px; }
+  ul, ol { margin: 0 0 10px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .muted { color: var(--muted-fg); }
+  code { font-family: ui-monospace, Consolas, "SF Mono", monospace; font-size: 13px; background: var(--primary-subtle); color: var(--primary-subtle-fg); padding: 1px 6px; border-radius: 5px; }
+  kbd { font: 12px ui-monospace, Consolas, monospace; background: var(--muted); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; }
+
+  /* Khối lệnh có nút sao chép */
+  .cmd { position: relative; margin: 8px 0 12px; }
+  .cmd pre { margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 14px 84px 14px 16px; overflow-x: auto; font: 13px/1.6 ui-monospace, Consolas, "SF Mono", monospace; }
+  .cmd button { position: absolute; top: 8px; right: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; border-radius: 7px; padding: 4px 10px; font: 12px/1.4 inherit; cursor: pointer; }
+  .cmd button:hover { background: rgba(255,255,255,.18); }
+  .cmd .c { color: #8fb4d8; }
+
+  /* Hộp lưu ý */
+  .note { display: flex; gap: 12px; border: 1px solid; border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 14px; }
+  .note .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .note p { margin: 0 0 6px; } .note p:last-child { margin: 0; }
+  .note.info { background: var(--info-subtle); border-color: var(--info-border); color: var(--info-fg); } .note.info .ic { background: var(--info); }
+  .note.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); } .note.warn .ic { background: var(--warning); }
+  .note.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); } .note.bad .ic { background: var(--destructive); }
+  .note.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); } .note.ok .ic { background: var(--success); }
+
+  /* Nhãn trạng thái (giống StatusBadge của admin) */
+  .badge { display: inline-flex; align-items: center; border: 1px solid; border-radius: 5px; padding: 1px 8px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .badge.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); }
+  .badge.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); }
+  .badge.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); }
+  .badge.info { background: var(--primary-subtle); border-color: var(--primary-border); color: var(--primary-subtle-fg); }
+  .badge.off { background: var(--muted); border-color: var(--border); color: var(--muted-fg); }
+
+  /* Bảng */
+  .tw { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin: 8px 0 12px; background: var(--card); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; background: var(--muted); color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 10px 14px; white-space: nowrap; }
+  td { padding: 10px 14px; border-top: 1px solid var(--border); vertical-align: top; }
+  td code { white-space: nowrap; }
+
+  /* Sơ đồ tổng quan */
+  .diagram { display: grid; grid-template-columns: 1fr 44px 1.25fr; gap: 0; align-items: stretch; margin: 6px 0 4px; }
+  .box { border: 1px solid var(--primary-border); background: var(--primary-subtle); border-radius: 12px; padding: 14px 16px; }
+  .box h4 { margin: 0 0 8px; font-size: 14px; color: var(--primary-active); }
+  .box ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--primary); font-size: 22px; }
+  .inner { display: grid; gap: 8px; }
+  .inner .sub { background: #fff; border: 1px solid var(--primary-border); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; }
+  .inner .sub b { display: block; color: var(--primary-active); }
+
+  /* Danh sách việc */
+  .check { list-style: none; padding: 0; }
+  .check li { position: relative; padding-left: 28px; margin: 7px 0; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: 4px; width: 16px; height: 16px; border: 2px solid var(--primary); border-radius: 4px; background: #fff; }
+
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  .flow .step { background: #fff; border: 1px solid var(--primary-border); border-radius: 9px; padding: 7px 12px; font-size: 13.5px; font-weight: 500; }
+  .flow .sep { color: var(--primary); font-weight: 700; }
+
+  .win-only, .lin-only { display: none; }
+  body.win .win-only { display: block; }
+  body.lin .lin-only { display: block; }
+  body.win span.win-only, body.lin span.lin-only { display: inline; }
+
+  details { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 8px 0; }
+  details summary { cursor: pointer; padding: 11px 16px; font-weight: 600; list-style: none; }
+  details summary::before { content: "▸ "; color: var(--primary); }
+  details[open] summary::before { content: "▾ "; }
+  details .body { padding: 0 16px 14px; }
+
+  @media (max-width: 960px) {
+    aside { position: static; width: auto; }
+    nav { display: none; }
+    main { margin-left: 0; padding: 20px 16px 60px; }
+    .diagram { grid-template-columns: 1fr; }
+    .arrow { transform: rotate(90deg); padding: 6px 0; }
+  }
+  @media print { aside { display: none; } main { margin: 0; max-width: none; } .cmd button { display: none; } }
+</style>
+</head>
+<body class="win">
+
+<aside>
+  <div class="brand"><b>Fuel Station System</b><span>Hướng dẫn triển khai trạm</span></div>
+  <div class="os">
+    <small>Hệ điều hành mini server</small>
+    <div class="seg"><button id="btn-win" class="on" type="button">Windows</button><button id="btn-lin" type="button">Linux</button></div>
+  </div>
+  <nav id="toc">
+    <div class="group">Tổng quan</div>
+    <a href="#tong-quan"><i>•</i>Toàn cảnh</a>
+    <a href="#build"><i>•</i>Build gói cài đặt</a>
+    <a href="#chuan-bi"><i>•</i>Chuẩn bị</a>
+    <div class="group">Cài đặt</div>
+    <a href="#cap-khoa"><i>1</i>Cấp khóa API trên admin</a>
+    <a href="#chep-file"><i>2</i>Chép file lên mini server</a>
+    <a href="#cai-dich-vu"><i>3</i>Cài dịch vụ</a>
+    <a href="#kiem-tra"><i>4</i>Kiểm tra đã chạy</a>
+    <a href="#dev-console"><i>5</i>Dùng dev-console</a>
+    <div class="group">Vận hành</div>
+    <a href="#doi-khoa"><i>•</i>Đổi hoặc cấp lại khóa</a>
+    <a href="#cap-nhat"><i>•</i>Cập nhật, quay lại bản cũ</a>
+    <a href="#go"><i>•</i>Gỡ cài đặt</a>
+    <a href="#su-co"><i>•</i>Xử lý sự cố</a>
+    <div class="group">Tra cứu</div>
+    <a href="#phu-luc"><i>•</i>Phụ lục: đường dẫn và lệnh</a>
+  </nav>
+</aside>
+
+<main>
+  <div class="hero">
+    <h1>Hướng dẫn triển khai trạm</h1>
+    <p>Từ lúc chuẩn bị cho đến khi mini server tại trạm kết nối được với server: cấp khóa, cài dịch vụ <code>edge-service</code>, cài ứng dụng xem <code>dev-console</code>, kiểm tra, đổi khóa, cập nhật và gỡ. Chọn hệ điều hành ở thanh bên trái, mọi lệnh trong trang sẽ đổi theo.</p>
+  </div>
+
+  <!-- ===================== TỔNG QUAN ===================== -->
+  <section id="tong-quan">
+    <h2>Toàn cảnh</h2>
+    <div class="card">
+      <div class="diagram">
+        <div class="box">
+          <h4>Server (trang admin)</h4>
+          <ul>
+            <li>Quản lý trạm xăng, trụ, bộ số, máy chấm công, tài xế, xe</li>
+            <li>Cấp <b>khóa API</b> cho từng trạm xăng (chỉ ADMIN)</li>
+            <li>Theo dõi trạm Online hay Offline</li>
+          </ul>
+        </div>
+        <div class="arrow">⇄</div>
+        <div class="box">
+          <h4>Mini server tại trạm</h4>
+          <div class="inner">
+            <div class="sub"><b>edge-service (dịch vụ chạy nền)</b>Điều khiển trụ bơm, nói chuyện với máy chấm công, đồng bộ danh mục và gửi giao dịch lên server. Tự chạy cùng máy.</div>
+            <div class="sub"><b>dev-console (ứng dụng, cài riêng)</b>Xem trạng thái, dữ liệu, phiên đổ; hỗ trợ từ xa. Đăng nhập bằng tài khoản admin (ADMIN hoặc IT).</div>
+          </div>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:12px">Trạm xác thực với server bằng <b>khóa API</b> dán trong <code>edge.conf</code>. Server chỉ giữ bản băm của khóa nên <b>khóa chỉ hiện một lần lúc cấp</b>, mất thì cấp lại. Danh sách trụ, cổng COM, máy chấm công không nằm trong <code>edge.conf</code>: trạm lấy hết từ server.</p>
+    </div>
+    <div class="flow">
+      <span class="step">1. Cấp khóa trên admin</span><span class="sep">→</span>
+      <span class="step">2. Chép file lên mini server</span><span class="sep">→</span>
+      <span class="step">3. Chạy script cài</span><span class="sep">→</span>
+      <span class="step">4. Kiểm tra Online</span><span class="sep">→</span>
+      <span class="step">5. Mở dev-console</span>
+    </div>
+  </section>
+
+  <!-- ===================== BUILD ===================== -->
+  <section id="build">
+    <h2>Build gói cài đặt</h2>
+    <div class="card">
+      <p>Làm trên <b>máy build</b> (máy của lập trình viên), không phải mini server. Một lệnh build cả dịch vụ <code>edge-service</code> (Rust) lẫn ứng dụng <code>dev-console</code> (Tauri) rồi gom thành gói sẵn sàng chép lên mini server.</p>
+      <div class="win-only"><div class="cmd"><pre>cd D:\fuel-station
+.\scripts\build-release.ps1                 <span class="c"># dịch vụ + dev-console</span>
+.\scripts\build-release.ps1 -SkipConsole    <span class="c"># chỉ dịch vụ</span></pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>cd ~/fuel-station
+./scripts/build-release.sh                  <span class="c"># dịch vụ + dev-console</span>
+./scripts/build-release.sh --skip-console   <span class="c"># chỉ dịch vụ</span></pre><button type="button">Sao chép</button></div></div>
+      <p>Kết quả ở <code>dist/fuel-station-package/</code> (và file nén <span class="win-only"><code>dist\fuel-station-package.zip</code></span><span class="lin-only"><code>dist/fuel-station-package.tar.gz</code></span> cạnh đó): đúng bố cục ở <a href="#chep-file">bước 2</a>, gồm <span class="win-only"><code>edge-service.exe</code>, <code>dev-console.exe</code></span><span class="lin-only"><code>edge-service</code>, <code>dev-console</code></span>, các script cài đặt, <code>edge.conf.example</code> và trang hướng dẫn này. Chép cả thư mục (hoặc file nén) lên mini server.</p>
+      <h3>Cần có trên máy build</h3>
+      <ul class="check">
+        <li><b>Rust</b> (cài bằng <a href="https://rustup.rs">rustup</a>; phiên bản đã ghim trong <code>rust-toolchain.toml</code>, rustup tự tải).</li>
+        <li><b>Node.js 20 trở lên</b> (để build giao diện và chạy Tauri CLI; Tauri CLI được cài cùng <code>npm install</code>, không cần cài riêng).</li>
+        <li class="win-only"><b>WebView2</b> (Windows 10/11 có sẵn) và <b>Microsoft C++ Build Tools</b> (workload "Desktop development with C++").</li>
+        <li class="lin-only">Thư viện hệ thống: <code>sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libudev-dev pkg-config build-essential</code> (Debian, Ubuntu).</li>
+      </ul>
+      <div class="note warn"><span class="ic">!</span><div><p><b>Build đúng hệ điều hành đích.</b> Không build chéo: bản Windows build trên Windows, bản Linux build trên Linux (máy ảo hoặc CI cũng được). Gói Windows không chạy trên Linux và ngược lại.</p></div></div>
+      <h3>Build từng phần (khi cần)</h3>
+      <div class="cmd"><pre><span class="c"># Dịch vụ</span>
+cargo build --release -p edge-service
+<span class="c"># → target/release/edge-service(.exe)</span>
+
+<span class="c"># Dev-console (Tauri): chạy trong tools/dev-console</span>
+npm install
+npx tauri build
+<span class="c"># → tools/dev-console/src-tauri/target/release/dev-console(.exe)</span></pre><button type="button">Sao chép</button></div>
+      <p class="muted"><code>npx tauri build</code> tự build giao diện trước rồi nhúng vào file chạy. Muốn có bộ cài (<code>.msi</code>, <code>.deb</code>...) thì bật <code>bundle.active</code> trong <code>tauri.conf.json</code>; hiện tắt nên chỉ ra file chạy, vì cài đặt đã có script riêng.</p>
+    </div>
+  </section>
+
+  <!-- ===================== CHUẨN BỊ ===================== -->
+  <section id="chuan-bi">
+    <h2>Chuẩn bị</h2>
+    <div class="card">
+      <h3>Trên admin</h3>
+      <ul class="check">
+        <li>Có tài khoản <b>ADMIN</b> (chỉ ADMIN cấp được khóa).</li>
+        <li>Trạm xăng đã được khai báo (trang <b>Trạm xăng</b>), kèm trụ, bộ số, máy chấm công của trạm. Cổng COM của bộ số đặt đúng kiểu hệ điều hành của mini server: <span class="win-only">Windows: <code>COM3</code>, <code>COM4</code>...</span><span class="lin-only">Linux: <code>/dev/ttyUSB0</code>, <code>/dev/ttyS0</code>...</span></li>
+      </ul>
+      <h3>Trên mini server</h3>
+      <ul class="check">
+        <li>Quyền <span class="win-only">Administrator (mở PowerShell bằng <b>Run as administrator</b>)</span><span class="lin-only">root (dùng <code>sudo</code>)</span>.</li>
+        <li class="win-only"><b>NSSM</b> (<a href="https://nssm.cc">nssm.cc</a>) đã giải nén và có trong <code>PATH</code>. <code>edge-service</code> là chương trình dòng lệnh, cần NSSM bọc thành Windows Service.</li>
+        <li class="lin-only"><b>systemd</b> (Ubuntu, Debian, RHEL đời mới đều có sẵn). Muốn nhật ký vào tệp cần systemd 240 trở lên.</li>
+        <li>Mạng thông tới địa chỉ server và tới các máy chấm công của trạm.</li>
+        <li>Muốn dùng dev-console trên máy trạm: có giao diện desktop<span class="lin-only"> và thư viện webkit2gtk 4.1, GTK 3 (Tauri cần)</span>.</li>
+      </ul>
+      <h3>File cần mang theo</h3>
+      <div class="tw"><table>
+        <tr><th>File</th><th>Dùng để</th></tr>
+        <tr><td><code class="win-only">edge-service.exe</code><code class="lin-only">edge-service</code></td><td>Dịch vụ (bắt buộc)</td></tr>
+        <tr><td><code class="win-only">dev-console.exe</code><code class="lin-only">dev-console</code></td><td>Ứng dụng xem và hỗ trợ (mặc định có cài)</td></tr>
+        <tr><td>thư mục <code>deploy/</code></td><td>Script cài đặt: <code class="win-only">windows\install.ps1</code><code class="win-only">windows\install-console.ps1</code><code class="lin-only">linux/install.sh</code><code class="lin-only">linux/install-console.sh</code></td></tr>
+      </table></div>
+      <div class="note info"><span class="ic">i</span><div><p><b>Gói cài đặt không chứa khóa nào.</b> Không có <code>edge.conf</code> đi kèm, khóa và thông tin trạm được nhập lúc cài.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== BƯỚC 1 ===================== -->
+  <section id="cap-khoa">
+    <h2><span class="num">1</span>Cấp khóa API trên admin</h2>
+    <div class="card">
+      <p>Mỗi trạm xăng có <b>một khóa riêng</b>. Làm một trong hai chỗ (đều ra cùng kết quả):</p>
+      <ol>
+        <li>Trang <b>Trạng thái trạm &amp; Đồng bộ</b>: ở hàng của trạm, bấm <b>Cấp khóa</b>.</li>
+        <li>Trang <b>Trạm xăng</b>: ở cột Thao tác, bấm biểu tượng <b>chìa khóa</b> rồi <b>Cấp khóa</b>.</li>
+      </ol>
+      <p>Hộp <b>Đã cấp khóa API</b> hiện ra với:</p>
+      <ul>
+        <li><b>Khóa API</b> (dạng <code>edge_</code> và 48 ký tự). Bấm <b>Sao chép</b> và cất ngay.</li>
+        <li><b>Mã trạm</b> (<code>station_id</code>), dạng <code>EDGE-&lt;mã chi nhánh&gt;</code>: ghi lại để điền khi cài.</li>
+      </ul>
+      <p>Tick <b>Tôi đã lưu khóa này</b> rồi bấm <b>Đóng</b>.</p>
+      <div class="note bad"><span class="ic">!</span><div><p><b>Khóa chỉ hiện đúng một lần.</b> Đóng hộp là không xem lại được vì server chỉ giữ bản băm. Mất khóa thì chỉ có cách <b>Cấp lại</b> (xem mục <a href="#doi-khoa">Đổi hoặc cấp lại khóa</a>).</p><p>Không gửi khóa qua chat hay email công khai, không đưa vào git.</p></div></div>
+      <h3>Nhận biết khóa sau này</h3>
+      <p>Trong <b>chi tiết trạm xăng</b> có mục <b>Khóa API</b> hiện dạng che <code>edge_xxxxxxxx6cb717f</code>: chỉ <b>7 ký tự cuối</b>. Dùng để đối chiếu với dòng <code>token</code> trong <code>edge.conf</code> của mini server (xem <a href="#kiem-tra">bước 4</a>). Server không bao giờ trả khóa đầy đủ ở các màn hình này. Khóa cấp trước khi có tính năng này hiện <b>Đã cấp</b> mà không có 7 ký tự: cấp lại để có.</p>
+      <p>Cột <b>Khóa API</b> trong bảng Trạm xăng cho biết nhanh trạm nào <span class="badge ok">Đã cấp</span>, <span class="badge warn">Chưa cấp</span> hay <span class="badge off">Đã thu hồi</span>.</p>
+    </div>
+  </section>
+
+  <!-- ===================== BƯỚC 2 ===================== -->
+  <section id="chep-file">
+    <h2><span class="num">2</span>Chép file lên mini server</h2>
+    <div class="card">
+      <p>Chép vào cùng một thư mục tạm trên mini server (ví dụ <span class="win-only"><code>C:\Setup</code></span><span class="lin-only"><code>~/setup</code></span>), giữ nguyên cấu trúc <code>deploy/</code>:</p>
+      <div class="cmd win-only"><pre>C:\Setup\
+  edge-service.exe
+  dev-console.exe
+  deploy\windows\install.ps1
+  deploy\windows\install-console.ps1</pre></div>
+      <div class="cmd lin-only"><pre>~/setup/
+  edge-service
+  dev-console
+  deploy/linux/install.sh
+  deploy/linux/install-console.sh</pre></div>
+      <p class="lin-only">Nếu chép từ máy Windows sang, script đã được giữ kết thúc dòng LF. Cần cấp quyền chạy: <code>chmod +x deploy/linux/*.sh edge-service dev-console</code>.</p>
+      <p class="win-only muted">Nếu PowerShell chặn chạy script, dùng <code>powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1</code> hoặc chạy <code>Set-ExecutionPolicy -Scope Process Bypass</code> trước.</p>
+    </div>
+  </section>
+
+  <!-- ===================== BƯỚC 3 ===================== -->
+  <section id="cai-dich-vu">
+    <h2><span class="num">3</span>Cài dịch vụ</h2>
+    <div class="card">
+      <h3>Cài lần đầu: script tự hỏi</h3>
+      <p>Chạy script không tham số. Nó hỏi mọi thứ còn thiếu <b>trước khi đụng vào máy</b>, bấm <b>Hủy</b> là không thay đổi gì:</p>
+      <ol>
+        <li><b>Địa chỉ server</b> (ví dụ <code>https://server.example.com</code>), <b>mã trạm</b> (<code>station_id</code> từ bước 1), <b>khóa API</b> (ô che ký tự, dán khóa đã sao chép).</li>
+        <li><b>Có cài kèm Fuel Station Console (dev-console) hay không.</b> Mặc định là <b>có</b>.</li>
+      </ol>
+
+      <div class="win-only">
+        <div class="cmd"><pre>cd C:\Setup
+<span class="c"># PowerShell chạy bằng Administrator</span>
+.\deploy\windows\install.ps1 -ExePath .\edge-service.exe</pre><button type="button">Sao chép</button></div>
+        <p>Hiện cửa sổ <b>Cài đặt Fuel Station Edge</b> với 3 ô và ô tick cài dev-console (đã tick sẵn). Trên máy không có giao diện (SSH, Server Core), script hỏi ngay trong cửa sổ lệnh.</p>
+      </div>
+      <div class="lin-only">
+        <div class="cmd"><pre>cd ~/setup
+sudo ./deploy/linux/install.sh install --exe ./edge-service</pre><button type="button">Sao chép</button></div>
+        <p>Hỏi ngay trong terminal. Nếu chạy từ desktop không có terminal và máy có <code>zenity</code> thì hiện cửa sổ.</p>
+      </div>
+
+      <h3>Script làm gì</h3>
+      <div class="tw"><table>
+        <tr><th>Việc</th><th>Chi tiết</th></tr>
+        <tr><td>Chép file chạy</td><td>Vào <span class="win-only"><code>C:\Program Files\FuelStation</code></span><span class="lin-only"><code>/opt/fuel-station</code></span>, giữ bản cũ (nếu có) làm <code>.prev</code></td></tr>
+        <tr><td>Tạo <code>edge.conf</code></td><td><span class="win-only"><code>C:\ProgramData\FuelStation\edge.conf</code>, chỉ Administrators và SYSTEM đọc được</span><span class="lin-only"><code>/etc/fuel-station/edge.conf</code>, quyền <code>640 root:fuelstation</code></span>. Đã có sẵn thì giữ nguyên.</td></tr>
+        <tr><td>Tạo thư mục dữ liệu</td><td><span class="win-only"><code>C:\ProgramData\FuelStation\data</code></span><span class="lin-only"><code>/var/lib/fuel-station</code> (người dùng hệ thống <code>fuelstation</code>, thêm nhóm <code>dialout</code> để mở cổng COM)</span></td></tr>
+        <tr><td>Đăng ký dịch vụ</td><td><span class="win-only"><code>FuelStationEdge</code> (NSSM), tự chạy cùng Windows</span><span class="lin-only"><code>fuel-station-edge</code> (systemd), tự chạy cùng máy</span>. Lỗi thì tự chạy lại sau 5 giây; dừng êm (thoát mã 0) thì dừng hẳn.</td></tr>
+        <tr><td>Khởi động và chờ</td><td>Đợi tệp <code>edge.pid</code> xuất hiện, báo PID</td></tr>
+        <tr><td>Cài dev-console</td><td>Gọi <span class="win-only"><code>install-console.ps1</code></span><span class="lin-only"><code>install-console.sh</code></span> nếu bạn chọn có. Lỗi ở bước này chỉ cảnh báo, dịch vụ vẫn cài xong.</td></tr>
+      </table></div>
+
+      <h3>Cài tự động, không hỏi</h3>
+      <div class="win-only"><div class="cmd"><pre>$env:EDGE_TOKEN = '&lt;khóa API&gt;'
+.\deploy\windows\install.ps1 -ExePath .\edge-service.exe `
+    -ServerUrl https://server.example.com -StationId EDGE-CN-2026-0001 `
+    -Console yes -NoPrompt</pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>export EDGE_TOKEN='&lt;khóa API&gt;'
+sudo -E ./deploy/linux/install.sh install --exe ./edge-service \
+    --server-url https://server.example.com --station-id EDGE-CN-2026-0001 \
+    --console yes --no-prompt</pre><button type="button">Sao chép</button></div></div>
+      <p class="muted"><code>-Console</code> / <code>--console</code> nhận <code>yes</code>, <code>no</code>, <code>ask</code> (mặc định, hỏi và chọn có). Thiếu thông tin bắt buộc mà không được phép hỏi thì script báo lỗi.</p>
+      <div class="note warn"><span class="ic">!</span><div><p>Nên truyền khóa qua biến môi trường <code>EDGE_TOKEN</code> hoặc nhập khi script hỏi, <b>không gõ khóa vào dòng lệnh</b> để khỏi lọt vào lịch sử lệnh và danh sách tiến trình.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== BƯỚC 4 ===================== -->
+  <section id="kiem-tra">
+    <h2><span class="num">4</span>Kiểm tra đã chạy</h2>
+    <div class="card">
+      <h3>4.1 Dịch vụ đang chạy</h3>
+      <div class="win-only"><div class="cmd"><pre>Get-Service FuelStationEdge
+Get-Content C:\ProgramData\FuelStation\data\service.log -Tail 20</pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>systemctl status fuel-station-edge
+tail -n 20 /var/lib/fuel-station/service.log      <span class="c"># hoặc: journalctl -u fuel-station-edge -n 50</span></pre><button type="button">Sao chép</button></div></div>
+      <p>Trạng thái <span class="badge ok">Running</span> / <span class="badge ok">active</span>. Nhật ký có dòng kiểu <code>trạm ... (server ...)</code> và <code>bắt đầu chạy</code>.</p>
+
+      <h3>4.2 Admin thấy trạm Online</h3>
+      <p>Mở <b>Trạng thái trạm &amp; Đồng bộ</b>: trạm chuyển <span class="badge ok">Online</span> sau tối đa vài chục giây (trạm báo còn sống mỗi 30 giây, quá 5 phút không báo thì tính Offline). Cột <b>Lần thấy cuối</b> cập nhật.</p>
+
+      <h3>4.3 Đối chiếu khóa (tùy chọn)</h3>
+      <p>Xem 7 ký tự cuối của khóa đang dùng trên mini server, so với mục <b>Khóa API</b> trong chi tiết trạm xăng trên admin:</p>
+      <div class="win-only"><div class="cmd"><pre>(Get-Content C:\ProgramData\FuelStation\edge.conf | Where-Object { $_ -match '^\s*token\s*=' }) -replace '^.*(.{7})\s*$','$1'</pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>sudo grep '^token' /etc/fuel-station/edge.conf | tail -c 8</pre><button type="button">Sao chép</button></div></div>
+      <p>Hai bên trùng nhau là đúng khóa.</p>
+
+      <div class="note ok"><span class="ic">✓</span><div><p>Xong khi: dịch vụ chạy, trạm <b>Online</b> trên admin, và các trụ của trạm xuất hiện đủ trong dev-console.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== BƯỚC 5 ===================== -->
+  <section id="dev-console">
+    <h2><span class="num">5</span>Dùng dev-console</h2>
+    <div class="card">
+      <p>Dev-console là ứng dụng xem và hỗ trợ, <b>cài riêng</b> khỏi dịch vụ (thư mục và script khác). Nếu ở bước 3 bạn để mặc định thì nó đã được cài.</p>
+      <div class="tw"><table>
+        <tr><th></th><th>Windows</th><th>Linux</th></tr>
+        <tr><td>Mở bằng</td><td>Start Menu → <b>Fuel Station Console</b></td><td>lệnh <code>fuel-station-console</code> hoặc mục trong menu ứng dụng</td></tr>
+        <tr><td>Quyền để đọc <code>edge.conf</code></td><td>Mở bằng quyền <b>Administrator</b> (chuột phải → Run as administrator)</td><td>Người dùng thuộc nhóm <code>fuelstation</code>:<br><code>sudo usermod -aG fuelstation &lt;tên&gt;</code>, rồi đăng nhập lại</td></tr>
+      </table></div>
+      <h3>Đăng nhập</h3>
+      <ol>
+        <li>Dev-console tự tìm <code>edge.conf</code> ở chỗ cố định và lấy địa chỉ server trong đó. Không tìm thấy thì màn đăng nhập có nút <b>Chọn tệp edge.conf</b>.</li>
+        <li>Nhập <b>email và mật khẩu của tài khoản admin</b> có vai trò <b>ADMIN</b> hoặc <b>IT</b>. Vai trò khác (Quản lý, Kế toán) bị từ chối.</li>
+        <li>Phiên đăng nhập <b>chỉ nằm trong bộ nhớ</b>: đóng app là phải đăng nhập lại, không có "ghi nhớ đăng nhập". Có nút <b>đăng xuất</b> ở góc dưới thanh bên.</li>
+      </ol>
+      <h3>Có gì trong đó</h3>
+      <div class="tw"><table>
+        <tr><th>Màn hình</th><th>Dùng để</th></tr>
+        <tr><td>Bảng điều khiển</td><td>Tình trạng kết nối server, so khớp danh mục, từng trụ (bấm vào thẻ trụ để xem chi tiết: cổng COM, địa chỉ máy chấm công, mật khẩu che chỉ lộ 3 ký tự cuối, hàng đợi, lỗi, nút sao chép thông tin gửi người hỗ trợ)</td></tr>
+        <tr><td>Dịch vụ</td><td>Bật, dừng, khởi động lại dịch vụ; xem nhật ký</td></tr>
+        <tr><td>Tài xế &amp; Xe</td><td>Từng người ở từng trụ: <span class="badge ok">Có</span> / <span class="badge warn">Đang gửi</span> / <span class="badge off">Máy mất kết nối</span> / <span class="badge bad">Lỗi</span>; phương thức xác thực</td></tr>
+        <tr><td>Phiên đổ &amp; Cấp phát</td><td>Danh sách phiên, bấm một dòng để xem diễn biến</td></tr>
+        <tr><td>Dữ liệu và cấu hình</td><td>Xem SQLite và <code>edge.conf</code> (chỉ để xem)</td></tr>
+      </table></div>
+      <div class="note info"><span class="ic">i</span><div><p>Khi dịch vụ đã đăng ký với hệ điều hành, nút <b>Bật dịch vụ</b> gọi <span class="win-only"><code>sc start</code></span><span class="lin-only"><code>systemctl start</code></span> nên nhật ký và cơ chế tự chạy lại đúng như chạy thật. Nút <b>Dừng</b> dừng êm bằng <code>stop.flag</code> (các trụ được khóa van trước khi thoát).</p></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== VẬN HÀNH ===================== -->
+  <section id="doi-khoa">
+    <h2>Đổi hoặc cấp lại khóa</h2>
+    <div class="card">
+      <p>Dùng khi nghi lộ khóa, mất khóa, hoặc thay mini server.</p>
+      <ol>
+        <li>Trên admin, ở hàng của trạm bấm <b>Cấp lại</b> (hoặc biểu tượng chìa khóa → <b>Cấp lại khóa</b>). Gõ <code>OK</code> để xác nhận. Khóa mới hiện một lần, sao chép lại.</li>
+        <li>SSH hoặc Remote Desktop vào mini server, chạy lệnh đặt khóa:</li>
+      </ol>
+      <div class="win-only"><div class="cmd"><pre>.\deploy\windows\install.ps1 -Action set-token</pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>sudo ./deploy/linux/install.sh set-token</pre><button type="button">Sao chép</button></div></div>
+      <ol start="3"><li>Lệnh hiện hộp nhập khóa (ký tự bị che), chỉ thay đúng dòng <code>token</code> trong <code>edge.conf</code>, giữ nguyên quyền tệp, rồi khởi động lại dịch vụ. Trạm báo <span class="badge ok">Online</span> trở lại là xong.</li></ol>
+      <div class="note warn"><span class="ic">!</span><div><p><b>Cấp lại làm khóa cũ chết ngay.</b> Từ lúc bấm đến lúc đặt khóa mới, trạm mất kết nối với server. Thiết bị vẫn an toàn: giao dịch nằm trong hàng đợi của trạm và tự gửi bù khi kết nối lại.</p><p><b>Thu hồi</b> thì khóa chết và trạm chuyển sang ngừng hoạt động cho đến khi cấp khóa mới.</p></div></div>
+      <p class="muted">Mọi lần cấp, cấp lại, thu hồi đều ghi vào <b>Nhật ký thao tác</b> kèm người làm và địa chỉ IP (không ghi khóa).</p>
+    </div>
+  </section>
+
+  <section id="cap-nhat">
+    <h2>Cập nhật và quay lại bản cũ</h2>
+    <div class="card">
+      <p>Dịch vụ và dev-console <b>cập nhật độc lập</b>: cập nhật bên này không dừng hay đụng tới bên kia. Cấu hình và dữ liệu không bao giờ bị xóa khi cập nhật.</p>
+      <div class="tw"><table>
+        <tr><th></th><th>Dịch vụ <code>edge-service</code></th><th>Dev-console</th></tr>
+        <tr><td>Cập nhật</td><td>Chép file chạy mới, chạy lại script cài (<b>dừng rồi khởi động lại dịch vụ</b>)</td><td>Chạy lại script cài console (<b>không dừng gì</b>; đóng app nếu đang mở)</td></tr>
+        <tr><td>Bản cũ</td><td><code>edge-service.prev</code></td><td><code>dev-console.prev</code></td></tr>
+        <tr><td>Quay lại</td><td>1 lệnh <code>rollback</code></td><td>1 lệnh <code>rollback</code></td></tr>
+      </table></div>
+      <div class="win-only"><div class="cmd"><pre><span class="c"># Cập nhật dịch vụ (giữ nguyên cấu hình, dữ liệu)</span>
+.\deploy\windows\install.ps1 -ExePath .\edge-service.exe
+<span class="c"># Cập nhật dev-console</span>
+.\deploy\windows\install-console.ps1 -ExePath .\dev-console.exe
+<span class="c"># Quay lại bản cũ</span>
+.\deploy\windows\install.ps1 -Action rollback
+.\deploy\windows\install-console.ps1 -Action rollback</pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre><span class="c"># Cập nhật dịch vụ (giữ nguyên cấu hình, dữ liệu)</span>
+sudo ./deploy/linux/install.sh install --exe ./edge-service
+<span class="c"># Cập nhật dev-console</span>
+sudo ./deploy/linux/install-console.sh install --exe ./dev-console
+<span class="c"># Quay lại bản cũ</span>
+sudo ./deploy/linux/install.sh rollback
+sudo ./deploy/linux/install-console.sh rollback</pre><button type="button">Sao chép</button></div></div>
+      <div class="note warn"><span class="ic">!</span><div><p>Hai bên chung một "hợp đồng": <code>edge.conf</code>, các tệp cờ trong thư mục dữ liệu và <b>schema của <code>edge.db</code></b> (dev-console chỉ đọc). Khi bản mới của dịch vụ <b>đổi schema</b>, dev-console cũ có thể lỗi ở màn đọc cột đó: cập nhật dev-console theo ngay sau khi cập nhật dịch vụ.</p></div></div>
+    </div>
+  </section>
+
+  <section id="go">
+    <h2>Gỡ cài đặt</h2>
+    <div class="card">
+      <div class="win-only"><div class="cmd"><pre>.\deploy\windows\install.ps1 -Action uninstall           <span class="c"># gỡ dịch vụ, GIỮ cấu hình và dữ liệu</span>
+.\deploy\windows\install.ps1 -Action uninstall -PurgeData <span class="c"># gỡ và XÓA cả cấu hình, dữ liệu</span>
+.\deploy\windows\install-console.ps1 -Action uninstall   <span class="c"># gỡ dev-console</span></pre><button type="button">Sao chép</button></div></div>
+      <div class="lin-only"><div class="cmd"><pre>sudo ./deploy/linux/install.sh uninstall                 <span class="c"># gỡ dịch vụ, GIỮ cấu hình và dữ liệu</span>
+sudo ./deploy/linux/install.sh uninstall --purge-data    <span class="c"># gỡ và XÓA cả cấu hình, dữ liệu</span>
+sudo ./deploy/linux/install-console.sh uninstall         <span class="c"># gỡ dev-console</span></pre><button type="button">Sao chép</button></div></div>
+      <div class="note bad"><span class="ic">!</span><div><p><b>Xóa dữ liệu</b> sẽ mất <code>edge.db</code> (giao dịch chưa gửi lên server cũng mất). Chỉ dùng khi chắc chắn đã gửi hết hoặc bỏ hẳn trạm.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ===================== SỰ CỐ ===================== -->
+  <section id="su-co">
+    <h2>Xử lý sự cố</h2>
+    <div class="card">
+      <div class="tw"><table>
+        <tr><th style="width:26%">Hiện tượng</th><th style="width:30%">Thường do</th><th>Cách xử lý</th></tr>
+        <tr><td>Admin báo trạm <span class="badge off">Offline</span></td><td>Dịch vụ không chạy, mất mạng, hoặc khóa sai/đã thu hồi</td><td>Xem <a href="#kiem-tra">4.1</a> (dịch vụ có chạy không). Nhật ký có <code>401</code> hoặc "không hợp lệ" thì đổi khóa theo <a href="#doi-khoa">mục này</a>. Kiểm tra mini server có ra được địa chỉ server không.</td></tr>
+        <tr><td>Dịch vụ không lên, nhật ký báo thiếu khóa lạ</td><td><code>edge.conf</code> sai: khóa lạ, thiếu <code>server_url</code>, <code>station_id</code>, <code>token</code> hoặc <code>data_dir</code></td><td>Mở <code>edge.conf</code>, đối chiếu với <code>deploy/edge.conf.example</code>. Hoặc cài lại với <span class="win-only"><code>-ForceConf</code></span><span class="lin-only"><code>--force-conf</code></span> để ghi đè.</td></tr>
+        <tr class="win-only"><td>"Khong tim thay NSSM"</td><td>NSSM chưa cài hoặc không có trong <code>PATH</code></td><td>Tải từ nssm.cc, giải nén, thêm vào <code>PATH</code> hoặc truyền <code>-NssmPath &lt;đường dẫn nssm.exe&gt;</code>.</td></tr>
+        <tr class="win-only"><td>PowerShell không cho chạy script</td><td>Chính sách thực thi</td><td><code>powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1</code></td></tr>
+        <tr class="lin-only"><td>Script báo lỗi lạ khi chạy</td><td>Script bị đổi kết thúc dòng thành CRLF khi chép</td><td><code>sed -i 's/\r$//' deploy/linux/*.sh</code> rồi chạy lại.</td></tr>
+        <tr class="lin-only"><td>Dev-console không mở được</td><td>Thiếu thư viện đồ họa hoặc không có phiên desktop</td><td>Cài <code>webkit2gtk-4.1</code> và GTK 3; máy chạy không giao diện thì dùng Remote Desktop vào máy khác hoặc xem nhật ký bằng dòng lệnh.</td></tr>
+        <tr><td>Dev-console không thấy <code>edge.conf</code></td><td>Tệp không ở chỗ mặc định</td><td>Bấm <b>Chọn tệp edge.conf</b> ở màn đăng nhập, hoặc mở bằng <code>dev-console --conf &lt;đường dẫn&gt;</code>, hoặc đặt biến môi trường <code>EDGE_CONF</code>.</td></tr>
+        <tr><td>Dev-console báo không đọc được cấu hình</td><td>Thiếu quyền đọc <code>edge.conf</code> (có token)</td><td><span class="win-only">Mở bằng quyền Administrator.</span><span class="lin-only">Thêm người dùng vào nhóm <code>fuelstation</code> rồi đăng nhập lại.</span></td></tr>
+        <tr><td>Đăng nhập dev-console bị từ chối vì quyền</td><td>Tài khoản không phải ADMIN hoặc IT</td><td>Dùng tài khoản có vai trò ADMIN hoặc IT.</td></tr>
+        <tr><td>Một trụ báo bộ số "lỗi"</td><td>Sai cổng COM hoặc cổng đang bị chương trình khác giữ</td><td>Kiểm tra cổng COM khai báo trên admin có đúng kiểu <span class="win-only">Windows (<code>COM3</code>)</span><span class="lin-only">Linux (<code>/dev/ttyUSB0</code>), và người dùng <code>fuelstation</code> thuộc nhóm <code>dialout</code></span>. Xem chi tiết trụ trong dev-console.</td></tr>
+        <tr><td>Máy chấm công "mất kết nối"</td><td>Sai IP hoặc máy tắt, khác mạng</td><td>Kiểm tra IP khai báo trên admin, ping từ mini server. Các mục gửi xuống máy đó tự chờ (không tính là lỗi) và gửi bù khi máy sống lại.</td></tr>
+      </table></div>
+      <details><summary>Cần gửi thông tin cho người hỗ trợ từ xa?</summary><div class="body">
+        <p>Trong dev-console, bấm vào <b>thẻ trụ</b> rồi <b>Sao chép thông tin</b>: có cổng COM, địa chỉ và tài khoản máy chấm công, mật khẩu che (chỉ 3 ký tự cuối), hàng đợi và lỗi gần nhất. Gửi kèm 7 ký tự cuối của khóa (mục <a href="#kiem-tra">4.3</a>) và 50 dòng cuối của <code>service.log</code>. <b>Không gửi khóa đầy đủ.</b></p>
+      </div></details>
+    </div>
+  </section>
+
+  <!-- ===================== PHỤ LỤC ===================== -->
+  <section id="phu-luc">
+    <h2>Phụ lục: đường dẫn và lệnh</h2>
+    <div class="card">
+      <h3>Đường dẫn cố định</h3>
+      <div class="tw"><table>
+        <tr><th>Thứ</th><th>Windows</th><th>Linux</th></tr>
+        <tr><td>File chạy dịch vụ</td><td><code>C:\Program Files\FuelStation\edge-service.exe</code></td><td><code>/opt/fuel-station/edge-service</code></td></tr>
+        <tr><td>File chạy dev-console</td><td><code>C:\Program Files\FuelStation Console\dev-console.exe</code></td><td><code>/opt/fuel-station-console/dev-console</code></td></tr>
+        <tr><td><b>Cấu hình</b> <code>edge.conf</code></td><td><code>C:\ProgramData\FuelStation\edge.conf</code></td><td><code>/etc/fuel-station/edge.conf</code></td></tr>
+        <tr><td><b>Dữ liệu</b> (<code>data_dir</code>)</td><td><code>C:\ProgramData\FuelStation\data</code></td><td><code>/var/lib/fuel-station</code></td></tr>
+        <tr><td>Nhật ký</td><td><code>…\data\service.log</code></td><td><code>…/service.log</code> và <code>journalctl -u fuel-station-edge</code></td></tr>
+        <tr><td>Tên dịch vụ</td><td><code>FuelStationEdge</code></td><td><code>fuel-station-edge</code></td></tr>
+      </table></div>
+      <p class="muted">Trong thư mục dữ liệu có: <code>edge.db</code> (SQLite), <code>edge.pid</code>, <code>stop.flag</code> (lệnh dừng êm), <code>sync.flag</code> (yêu cầu đồng bộ ngay), <code>service.log</code>.</p>
+
+      <h3>Cách tìm <code>edge.conf</code> (dịch vụ và dev-console giống nhau)</h3>
+      <ol>
+        <li>Tham số dòng lệnh: <code>edge-service &lt;đường dẫn&gt;</code> hoặc <code>dev-console --conf &lt;đường dẫn&gt;</code></li>
+        <li>Biến môi trường <code>EDGE_CONF</code></li>
+        <li>Tệp mặc định của máy (bảng trên). Riêng dịch vụ còn nhận <code>edge.conf</code> ở thư mục hiện tại; riêng dev-console còn thử thư mục <code>dev/</code> của dự án (máy dev).</li>
+      </ol>
+      <p>Chỉ cần biết <code>edge.conf</code>: <code>edge.db</code>, <code>edge.pid</code>, các tệp cờ đều suy ra từ <code>data_dir</code> trong đó.</p>
+
+      <h3>Mẫu <code>edge.conf</code></h3>
+      <div class="cmd"><pre>server_url = https://server.example.com
+station_id = EDGE-CN-2026-0001
+token = edge_...                     <span class="c"># khóa API từ admin, KHÔNG đưa vào git</span>
+data_dir = <span class="win-only">C:\ProgramData\FuelStation\data</span><span class="lin-only">/var/lib/fuel-station</span>
+cloud = http                          <span class="c"># bắt buộc khi chạy thật (mặc định là mock = dữ liệu giả)</span>
+utc_offset_min = 420                  <span class="c"># múi giờ máy chấm công, Việt Nam UTC+7</span></pre></div>
+
+      <h3>Bảng lệnh nhanh</h3>
+      <div class="tw"><table>
+        <tr><th>Việc</th><th class="win-only">Windows (<code>deploy\windows\</code>)</th><th class="lin-only">Linux (<code>deploy/linux/</code>)</th></tr>
+        <tr><td>Cài lần đầu (có hỏi)</td><td class="win-only"><code>install.ps1 -ExePath .\edge-service.exe</code></td><td class="lin-only"><code>sudo ./install.sh install --exe ./edge-service</code></td></tr>
+        <tr><td>Cập nhật dịch vụ</td><td class="win-only"><code>install.ps1 -ExePath .\edge-service.exe</code></td><td class="lin-only"><code>sudo ./install.sh install --exe ./edge-service</code></td></tr>
+        <tr><td>Đổi khóa</td><td class="win-only"><code>install.ps1 -Action set-token</code></td><td class="lin-only"><code>sudo ./install.sh set-token</code></td></tr>
+        <tr><td>Quay lại bản cũ</td><td class="win-only"><code>install.ps1 -Action rollback</code></td><td class="lin-only"><code>sudo ./install.sh rollback</code></td></tr>
+        <tr><td>Gỡ dịch vụ</td><td class="win-only"><code>install.ps1 -Action uninstall [-PurgeData]</code></td><td class="lin-only"><code>sudo ./install.sh uninstall [--purge-data]</code></td></tr>
+        <tr><td>Cài, cập nhật dev-console</td><td class="win-only"><code>install-console.ps1 -ExePath .\dev-console.exe</code></td><td class="lin-only"><code>sudo ./install-console.sh install --exe ./dev-console</code></td></tr>
+        <tr><td>Gỡ, quay lại dev-console</td><td class="win-only"><code>install-console.ps1 -Action uninstall|rollback</code></td><td class="lin-only"><code>sudo ./install-console.sh uninstall|rollback</code></td></tr>
+      </table></div>
+
+      <h3>Ai làm được gì trên admin</h3>
+      <div class="tw"><table>
+        <tr><th>Vai trò</th><th>Thấy cột Khóa API và 7 ký tự cuối</th><th>Cấp, cấp lại, thu hồi</th><th>Đăng nhập dev-console</th></tr>
+        <tr><td>ADMIN</td><td><span class="badge ok">Có</span></td><td><span class="badge ok">Có</span></td><td><span class="badge ok">Có</span></td></tr>
+        <tr><td>IT</td><td><span class="badge ok">Có</span></td><td><span class="badge off">Không</span></td><td><span class="badge ok">Có</span></td></tr>
+        <tr><td>Quản lý, Kế toán</td><td><span class="badge off">Không</span></td><td><span class="badge off">Không</span></td><td><span class="badge off">Không</span></td></tr>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var body = document.body, btnWin = document.getElementById('btn-win'), btnLin = document.getElementById('btn-lin');
+  function setOs(os) {
+    body.className = os;
+    btnWin.classList.toggle('on', os === 'win');
+    btnLin.classList.toggle('on', os === 'lin');
+    try { localStorage.setItem('guide-os', os); } catch (e) {}
+  }
+  btnWin.onclick = function () { setOs('win'); };
+  btnLin.onclick = function () { setOs('lin'); };
+  var saved = null;
+  try { saved = localStorage.getItem('guide-os'); } catch (e) {}
+  setOs(saved === 'lin' ? 'lin' : (saved === 'win' ? 'win' : (/linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent) ? 'lin' : 'win')));
+
+  // Nút sao chép trong khối lệnh
+  document.querySelectorAll('.cmd button').forEach(function (b) {
+    b.onclick = function () {
+      var text = b.parentNode.querySelector('pre').innerText;
+      var done = function () { b.textContent = 'Đã chép'; setTimeout(function () { b.textContent = 'Sao chép'; }, 1400); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+    };
+  });
+  // Khối lệnh chưa có nút (khối không có button) thì thêm nút
+  document.querySelectorAll('.cmd').forEach(function (c) {
+    if (c.querySelector('button')) return;
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Sao chép';
+    c.appendChild(b);
+    b.onclick = function () {
+      var text = c.querySelector('pre').innerText;
+      var done = function () { b.textContent = 'Đã chép'; setTimeout(function () { b.textContent = 'Sao chép'; }, 1400); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+    };
+  });
+
+  // Làm nổi mục đang xem ở thanh bên
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  function spy() {
+    var y = window.scrollY + 120, cur = 0;
+    sections.forEach(function (s, i) { if (s && s.offsetTop <= y) cur = i; });
+    links.forEach(function (a, i) { a.classList.toggle('on', i === cur); });
+  }
+  window.addEventListener('scroll', spy, { passive: true });
+  spy();
+})();
+</script>
+</body>
+</html>

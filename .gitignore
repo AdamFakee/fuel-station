@@ -15,3 +15,6 @@ tools/dev-console/src-tauri/gen/
 
 # Dữ liệu dev cục bộ (catalog có mật khẩu máy chấm công, DB, edge.conf)
 dev/
+
+# Gói cài đặt do scripts/build-release tạo ra
+/dist/
