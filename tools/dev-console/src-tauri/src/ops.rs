@@ -792,19 +792,86 @@ pub fn session_detail(path: &str, session_id: i64) -> Result<Value, String> {
     }))
 }
 
-/// Các đường dẫn dev tìm thấy tự động.
+/// Các đường dẫn tìm thấy tự động.
 #[derive(Serialize, Default)]
 pub struct Discovered {
-    /// Tệp catalog.
+    /// Tệp catalog (chỉ có khi chạy trong thư mục dự án).
     pub catalog: Option<String>,
     /// Tệp edge.conf.
     pub edge_conf: Option<String>,
-    /// DB của edge-service.
+    /// DB của edge-service (`edge.db` trong `data_dir` của edge.conf).
     pub db: Option<String>,
+    /// Tìm thấy edge.conf nhờ đâu: `tham số --conf`, `biến EDGE_CONF`, `mặc định của máy` hoặc `thư mục dev`.
+    pub source: Option<String>,
+    /// Tệp mặc định của máy này (để báo người dùng biết nên đặt tệp ở đâu khi không tìm thấy).
+    pub default_conf: String,
 }
 
-/// Tìm thư mục `dev/` của dự án (đi ngược từ tệp exe và thư mục hiện tại), rồi suy ra catalog, edge.conf và DB (`data_dir` trong edge.conf).
+/// Tệp edge.conf mặc định của máy khi chạy thật: Windows `%ProgramData%\FuelStation\edge.conf`,
+/// Linux `/etc/fuel-station/edge.conf`. Giữ khớp với `edge_service::config::default_conf_path` và thư mục `deploy/`.
+#[must_use]
+pub fn default_conf_path() -> std::path::PathBuf {
+    if cfg!(windows) {
+        let base = std::env::var("ProgramData").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| r"C:\ProgramData".to_string());
+        std::path::Path::new(&base).join("FuelStation").join("edge.conf")
+    } else {
+        std::path::PathBuf::from("/etc/fuel-station/edge.conf")
+    }
+}
+
+/// Giá trị sau `--conf` (hoặc `--conf=...`) trong tham số dòng lệnh.
+fn conf_from_args(args: &[String]) -> Option<String> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--conf" {
+            return iter.next().cloned();
+        }
+        if let Some(value) = arg.strip_prefix("--conf=") {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+/// DB nằm ở `data_dir` của edge.conf (không có `data_dir` thì `fallback`), tên `edge.db`.
+fn db_of(edge_conf: &str, fallback: Option<std::path::PathBuf>) -> Option<String> {
+    let data_dir = read_edge_conf(edge_conf)
+        .ok()
+        .and_then(|rows| rows.iter().find(|r| r["key"] == "data_dir").and_then(|r| r["value"].as_str().map(str::to_string)))
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .or(fallback)?;
+    let db = data_dir.join("edge.db");
+    db.exists().then(|| db.to_string_lossy().into_owned())
+}
+
+/// Tìm edge.conf (rồi suy ra DB) theo thứ tự: `--conf <đường dẫn>`, biến môi trường `EDGE_CONF`, tệp mặc định của máy,
+/// cuối cùng là thư mục `dev/` của dự án (đi ngược từ tệp chạy và thư mục hiện tại; chỉ có trên máy dev).
+/// Chỉ cần biết edge.conf: DB, `edge.pid`, `stop.flag`, `sync.flag` đều nằm trong `data_dir` của nó.
 pub fn discover() -> Discovered {
+    let args: Vec<String> = std::env::args().collect();
+    discover_with(conf_from_args(&args), std::env::var("EDGE_CONF").ok())
+}
+
+fn discover_with(arg: Option<String>, env_conf: Option<String>) -> Discovered {
+    let default_conf = default_conf_path();
+    let mut found = Discovered { default_conf: default_conf.to_string_lossy().into_owned(), ..Discovered::default() };
+
+    let candidates = [
+        (arg, "tham số --conf"),
+        (env_conf, "biến EDGE_CONF"),
+        (default_conf.exists().then(|| default_conf.to_string_lossy().into_owned()), "mặc định của máy"),
+    ];
+    for (path, source) in candidates {
+        if let Some(path) = path.filter(|p| !p.is_empty() && std::path::Path::new(p).exists()) {
+            found.db = db_of(&path, None);
+            found.edge_conf = Some(path);
+            found.source = Some(source.to_string());
+            return found;
+        }
+    }
+
+    // Máy dev: thư mục `dev/` của dự án
     let mut starts = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         starts.push(exe);
@@ -821,20 +888,42 @@ pub fn discover() -> Discovered {
             let file = |name: &str| dev.join(name).exists().then(|| dev.join(name).to_string_lossy().into_owned());
             // edge-local.conf nối với backend chạy trên máy này; ưu tiên hơn edge.conf (catalog tệp).
             let edge_conf = file("edge-local.conf").or_else(|| file("edge.conf"));
-            // DB nằm ở `data_dir` của edge.conf; không có thì mặc định `dev/data`.
-            let data_dir = edge_conf
-                .as_deref()
-                .and_then(|p| read_edge_conf(p).ok())
-                .and_then(|rows| rows.iter().find(|r| r["key"] == "data_dir").and_then(|r| r["value"].as_str().map(str::to_string)))
-                .filter(|d| !d.is_empty())
-                .map_or_else(|| dev.join("data"), std::path::PathBuf::from);
-            let db = data_dir.join("edge.db");
-            return Discovered {
-                catalog: file("catalog.json"),
-                edge_conf,
-                db: db.exists().then(|| db.to_string_lossy().into_owned()),
-            };
+            found.db = edge_conf.as_deref().and_then(|p| db_of(p, Some(dev.join("data"))));
+            found.catalog = file("catalog.json");
+            found.source = edge_conf.is_some().then(|| "thư mục dev".to_string());
+            found.edge_conf = edge_conf;
+            return found;
         }
     }
-    Discovered::default()
+    found
+}
+
+#[cfg(test)]
+mod discover_tests {
+    use super::*;
+
+    #[test]
+    fn conf_arg_forms() {
+        let args = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert_eq!(conf_from_args(&args(&["app", "--conf", "a.conf"])), Some("a.conf".to_string()));
+        assert_eq!(conf_from_args(&args(&["app", "--conf=b.conf"])), Some("b.conf".to_string()));
+        assert_eq!(conf_from_args(&args(&["app"])), None);
+    }
+
+    /// edge.conf cho biết data_dir, DB là edge.db trong đó; không cần chọn DB riêng.
+    #[test]
+    fn db_is_derived_from_data_dir_of_the_conf() {
+        let dir = std::env::temp_dir().join(format!("dc-discover-{}", std::process::id()));
+        let data = dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("edge.db"), b"").unwrap();
+        let conf = dir.join("edge.conf");
+        std::fs::write(&conf, format!("server_url = http://x\nstation_id = T\ntoken = t\ndata_dir = {}\n", data.display())).unwrap();
+
+        let found = discover_with(Some(conf.to_string_lossy().into_owned()), None);
+        assert_eq!(found.edge_conf.as_deref(), conf.to_str());
+        assert_eq!(found.db.as_deref(), data.join("edge.db").to_str());
+        assert_eq!(found.source.as_deref(), Some("tham số --conf"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -1,0 +1,9 @@
+// Cho nhóm "fuelstation" bật, dừng, khởi động lại ĐÚNG dịch vụ fuel-station-edge (dev-console cần khi bấm Bật dịch vụ),
+// không cần sudo và không cấp thêm quyền gì khác.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "fuel-station-edge.service" &&
+        subject.isInGroup("fuelstation")) {
+        return polkit.Result.YES;
+    }
+});

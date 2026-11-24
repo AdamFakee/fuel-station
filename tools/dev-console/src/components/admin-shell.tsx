@@ -9,13 +9,8 @@ interface AdminShellProps {
   currentTab: NavTabId;
   onSelectTab: (tab: NavTabId) => void;
   serviceStatus?: { running: boolean; pid?: number; mode?: string } | null;
-  catalogCount?: { pumps: number; people: number; revision: number };
   me?: { full_name: string; role_name: string } | null;
   onLogout?: () => void;
-  catalogPath: string;
-  onOpenCatalog?: () => void;
-  onReload?: () => void;
-  isReloading?: boolean;
   children: React.ReactNode;
 }
 
@@ -23,13 +18,8 @@ export function AdminShell({
   currentTab,
   onSelectTab,
   serviceStatus,
-  catalogCount,
   me,
   onLogout,
-  catalogPath,
-  onOpenCatalog,
-  onReload,
-  isReloading,
   children,
 }: AdminShellProps) {
   return (
@@ -39,7 +29,6 @@ export function AdminShell({
           currentTab={currentTab}
           onSelectTab={onSelectTab}
           serviceStatus={serviceStatus}
-          catalogCount={catalogCount}
           me={me}
           onLogout={onLogout}
         />

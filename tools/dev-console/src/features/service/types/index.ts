@@ -222,3 +222,11 @@ export interface TerminalDirectory {
   cards: number;
   rows: DirectoryRow[];
 }
+
+/** Kết quả một bước đẩy hoặc gỡ người ở một máy chấm công. */
+export interface StepOutcome {
+  terminal: string;
+  step: string;
+  ok: boolean;
+  error: string | null;
+}

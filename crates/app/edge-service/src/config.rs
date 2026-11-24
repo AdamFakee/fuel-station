@@ -66,6 +66,39 @@ pub enum ConfigError {
     },
 }
 
+/// Tệp cấu hình mặc định khi chạy thật (cố định để dịch vụ, công cụ và script cài đặt luôn nhìn cùng một tệp).
+///
+/// - Windows: `%ProgramData%\FuelStation\edge.conf`
+/// - Linux: `/etc/fuel-station/edge.conf`
+///
+/// `program_data` là giá trị của biến môi trường `ProgramData` (chỉ dùng trên Windows). Giữ khớp với
+/// `tools/dev-console` (`ops::default_conf_path`) và thư mục `deploy/`.
+#[must_use]
+pub fn default_conf_path(program_data: Option<&str>) -> PathBuf {
+    if cfg!(windows) {
+        let base = program_data.filter(|v| !v.is_empty()).unwrap_or(r"C:\ProgramData");
+        Path::new(base).join("FuelStation").join("edge.conf")
+    } else {
+        PathBuf::from("/etc/fuel-station/edge.conf")
+    }
+}
+
+/// Chọn tệp cấu hình theo thứ tự: tham số dòng lệnh, biến môi trường `EDGE_CONF`, `edge.conf` ở thư mục hiện tại
+/// (tiện khi dev), rồi tệp mặc định của máy ([`default_conf_path`]).
+#[must_use]
+pub fn resolve_conf_path(arg: Option<String>, env_conf: Option<String>, local_exists: bool, program_data: Option<&str>) -> PathBuf {
+    if let Some(path) = arg.filter(|v| !v.is_empty()) {
+        return PathBuf::from(path);
+    }
+    if let Some(path) = env_conf.filter(|v| !v.is_empty()) {
+        return PathBuf::from(path);
+    }
+    if local_exists {
+        return PathBuf::from("edge.conf");
+    }
+    default_conf_path(program_data)
+}
+
 /// Cấu hình cục bộ.
 #[derive(Debug, Clone)]
 pub struct EdgeConfig {

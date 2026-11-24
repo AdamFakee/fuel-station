@@ -5,8 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use adapter_cloud_http::{Catalog, PersonEntry, PersonKind, SensorEntry, TerminalEntry};
-use dev_console::{auth, logic, ops};
+use dev_console::{auth, ops};
 use serde_json::Value;
 
 /// Hộp thoại chọn tệp. `kind`: `image`, `db`, `conf` hoặc `json`.
@@ -22,70 +21,9 @@ async fn pick_file(kind: String) -> Option<String> {
     dialog.pick_file().await.map(|f| f.path().to_string_lossy().into_owned())
 }
 
-/// Hộp thoại chọn nơi lưu tệp mới.
-#[tauri::command]
-async fn pick_save_file(name: String) -> Option<String> {
-    rfd::AsyncFileDialog::new().set_file_name(name).save_file().await.map(|f| f.path().to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-fn load_catalog(path: String) -> Result<Catalog, String> {
-    ops::load_catalog(&path)
-}
-
-#[tauri::command]
-fn save_catalog(path: String, catalog: Catalog) -> Result<u64, String> {
-    ops::save_catalog(&path, catalog)
-}
-
-#[tauri::command]
-fn next_code(catalog: Catalog, kind: PersonKind) -> String {
-    ops::next_code(&catalog, kind)
-}
-
-#[tauri::command]
-fn image_preview(path: String) -> Result<ops::ImagePreview, String> {
-    ops::image_preview(&path)
-}
-
-#[tauri::command]
-fn list_serial_ports() -> Vec<String> {
-    ops::list_serial_ports()
-}
-
-#[tauri::command]
-async fn test_terminal(terminal: TerminalEntry) -> Result<logic::DeviceInfo, String> {
-    ops::test_terminal(&terminal)
-}
-
-#[tauri::command]
-async fn beep_terminal(terminal: TerminalEntry) -> Result<(), String> {
-    ops::beep_terminal(&terminal)
-}
-
-#[tauri::command]
-async fn push_person(person: PersonEntry, terminals: Vec<TerminalEntry>) -> Vec<ops::StepOutcome> {
-    ops::run_person_steps(&person, &terminals, false)
-}
-
-#[tauri::command]
-async fn remove_person(person: PersonEntry, terminals: Vec<TerminalEntry>) -> Vec<ops::StepOutcome> {
-    ops::run_person_steps(&person, &terminals, true)
-}
-
-#[tauri::command]
-async fn read_pump_status(sensor: SensorEntry) -> Result<ops::PumpReading, String> {
-    ops::read_pump_status(&sensor)
-}
-
 #[tauri::command]
 fn read_edge_conf(path: String) -> Result<Vec<Value>, String> {
     ops::read_edge_conf(&path)
-}
-
-#[tauri::command]
-fn write_edge_conf(path: String, pairs: Vec<(String, String)>) -> Result<(), String> {
-    ops::write_edge_conf(&path, &pairs)
 }
 
 #[tauri::command]
@@ -184,24 +122,6 @@ async fn terminal_remove_user(db: String, terminal_id: String, employee_no: Stri
 }
 
 #[tauri::command]
-async fn cloud_check(conf: String, db: Option<String>) -> Result<Value, String> {
-    dev_console::service::cloud_check(&conf, db.as_deref())
-}
-
-#[tauri::command]
-fn service_pumps(conf: String, db: String) -> Result<Vec<Value>, String> {
-    let runtime = dev_console::service::pump_runtime(&conf);
-    let mut rows = ops::pumps_overview(&db)?;
-    for row in &mut rows {
-        let id = row["id"].as_i64().unwrap_or(0);
-        let (state, note) = runtime.get(&id).cloned().unwrap_or_else(|| ("chưa rõ".to_string(), String::new()));
-        row["runtime_state"] = Value::String(state);
-        row["runtime_note"] = Value::String(note);
-    }
-    Ok(rows)
-}
-
-#[tauri::command]
 fn auth_status() -> Option<Value> {
     auth::status()
 }
@@ -227,11 +147,6 @@ fn pump_detail(path: String, pump_id: i64) -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn outbox_overview(path: String) -> Result<Value, String> {
-    ops::outbox_overview(&path)
-}
-
-#[tauri::command]
 fn outbox_retry(path: String, id: Option<i64>) -> Result<usize, String> {
     ops::outbox_retry(&path, id)
 }
@@ -243,19 +158,7 @@ fn main() {
             auth_login,
             auth_logout,
             pick_file,
-            pick_save_file,
-            load_catalog,
-            save_catalog,
-            next_code,
-            image_preview,
-            list_serial_ports,
-            test_terminal,
-            beep_terminal,
-            push_person,
-            remove_person,
-            read_pump_status,
             read_edge_conf,
-            write_edge_conf,
             db_overview,
             discover,
             dashboard,
@@ -265,8 +168,6 @@ fn main() {
             service_start,
             service_stop,
             service_log,
-            service_pumps,
-            cloud_check,
             sync_overview,
             person_sync,
             terminal_directory,
@@ -275,7 +176,6 @@ fn main() {
             service_sync_now,
             terminal_sync_retry,
             server_config,
-            outbox_overview,
             pump_detail,
             outbox_retry,
     ]);

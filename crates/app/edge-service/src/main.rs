@@ -6,7 +6,7 @@
 //! **Server chưa có:** nguồn danh mục và nơi nhận dữ liệu đi đang là bản giả của `adapter-cloud-http` (300 tài xế, 150 xe, 3 trụ).
 //! Khi có server, chỉ thay hai dòng dựng `master` và `cloud` bên dưới.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,9 +64,12 @@ fn init_logging() {
 }
 
 fn run() -> Result<(), String> {
-    let path = std::env::args()
-        .nth(1)
-        .map_or_else(|| PathBuf::from("edge.conf"), PathBuf::from);
+    let path = edge_service::config::resolve_conf_path(
+        std::env::args().nth(1),
+        std::env::var("EDGE_CONF").ok(),
+        Path::new("edge.conf").exists(),
+        std::env::var("ProgramData").ok().as_deref(),
+    );
     let config = EdgeConfig::load(&path).map_err(|error| error.to_string())?;
     log::info!(
         "trạm {} (server {}), dữ liệu ở {}",

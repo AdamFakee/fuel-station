@@ -29,7 +29,7 @@ import { Fuel, LogOut, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
-export type NavTabId = 'dashboard' | 'service' | 'people' | 'sessions' | 'station' | 'catalog' | 'database';
+export type NavTabId = 'dashboard' | 'service' | 'people' | 'sessions' | 'database';
 
 interface NavItem {
   title: string;
@@ -48,7 +48,6 @@ interface AppSidebarProps {
   currentTab: NavTabId;
   onSelectTab: (tab: NavTabId) => void;
   serviceStatus?: { running: boolean; pid?: number; mode?: string } | null;
-  catalogCount?: { pumps: number; people: number; revision: number };
   /** Người đang đăng nhập và hàm đăng xuất. */
   me?: { full_name: string; role_name: string } | null;
   onLogout?: () => void;

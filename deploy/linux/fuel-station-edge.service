@@ -1,0 +1,33 @@
+# Mẫu unit systemd. install.sh thay @USER@, @EXE@, @CONF@, @DATA@ rồi chép vào /etc/systemd/system/.
+[Unit]
+Description=Fuel Station edge service (điều khiển trụ bơm, máy chấm công, đồng bộ với server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+# Cổng COM của bộ số (/dev/ttyUSB*, /dev/ttyS*) thuộc nhóm dialout
+SupplementaryGroups=dialout
+WorkingDirectory=@DATA@
+ExecStart=@EXE@ @CONF@
+Environment=EDGE_LOG=info
+# Nhật ký vào tệp trong thư mục dữ liệu để dev-console đọc được (cần systemd 240 trở lên); journalctl vẫn xem được
+StandardOutput=append:@DATA@/service.log
+StandardError=append:@DATA@/service.log
+UMask=0007
+
+# Lỗi (thoát khác 0, bị kill) thì tự chạy lại sau 5 giây. Dừng êm bằng stop.flag là thoát 0 nên KHÔNG chạy lại.
+Restart=on-failure
+RestartSec=5
+# systemctl stop gửi SIGTERM: dịch vụ khóa van các trụ rồi mới thoát, chờ tối đa 30 giây
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

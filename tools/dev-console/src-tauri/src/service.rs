@@ -55,22 +55,85 @@ fn project_root() -> Option<PathBuf> {
         .find(|dir| dir.join("Cargo.toml").exists() && dir.join("crates").join("app").join("edge-service").exists())
 }
 
-/// Tệp chạy của `edge-service` (bản mới nhất trong `target/release` hoặc `target/debug`).
+/// Tên tệp chạy: `edge-service.exe` trên Windows, `edge-service` trên Linux.
+fn exe_name() -> String {
+    format!("edge-service{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Tên dịch vụ đã đăng ký với hệ điều hành bởi script trong `deploy/` (Windows Service hoặc unit systemd).
+const SERVICE_NAME_WINDOWS: &str = "FuelStationEdge";
+const SERVICE_NAME_LINUX: &str = "fuel-station-edge";
+
+/// Nơi cài đặt chuẩn của `edge-service` (khớp `deploy/`): Windows `%ProgramFiles%\FuelStation`, Linux `/opt/fuel-station`.
+fn install_dir() -> PathBuf {
+    if cfg!(windows) {
+        let base = std::env::var("ProgramFiles").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| r"C:\Program Files".to_string());
+        Path::new(&base).join("FuelStation")
+    } else {
+        PathBuf::from("/opt/fuel-station")
+    }
+}
+
+/// Tệp chạy của `edge-service`: bản đã cài (cạnh dev-console hoặc ở thư mục cài đặt chuẩn), không có thì bản mới nhất
+/// trong `target/release` hoặc `target/debug` của dự án (máy dev).
 fn find_exe() -> Option<PathBuf> {
+    let name = exe_name();
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(&name)));
+    if let Some(path) = beside.into_iter().chain([install_dir().join(&name)]).find(|path| path.exists()) {
+        return Some(path);
+    }
     let root = project_root()?;
     ["release", "debug"]
         .iter()
-        .map(|profile| root.join("target").join(profile).join("edge-service.exe"))
+        .map(|profile| root.join("target").join(profile).join(&name))
         .filter(|path| path.exists())
         .max_by_key(|path| std::fs::metadata(path).and_then(|m| m.modified()).ok())
 }
 
+/// Dịch vụ đã đăng ký với hệ điều hành chưa (bằng script trong `deploy/`). Có thì bật và dừng thông qua nó.
+fn managed_service_exists() -> bool {
+    if cfg!(windows) {
+        Command::new("sc").args(["query", SERVICE_NAME_WINDOWS]).output().map(|o| o.status.success()).unwrap_or(false)
+    } else {
+        Command::new("systemctl").args(["cat", &format!("{SERVICE_NAME_LINUX}.service")]).output().map(|o| o.status.success()).unwrap_or(false)
+    }
+}
+
+/// Bật dịch vụ đã đăng ký với hệ điều hành. Cần quyền: người dùng phải thuộc nhóm được phép (xem `deploy/README.md`).
+fn start_managed() -> Result<(), String> {
+    let output = if cfg!(windows) {
+        Command::new("sc").args(["start", SERVICE_NAME_WINDOWS]).output()
+    } else {
+        Command::new("systemctl").args(["start", SERVICE_NAME_LINUX]).output()
+    }
+    .map_err(|e| format!("không chạy được lệnh bật dịch vụ: {e}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
+    Err(format!("không bật được dịch vụ của hệ điều hành (thiếu quyền?): {}", detail.trim()))
+}
+
 fn pid_alive(pid: u32) -> bool {
-    Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
-        .unwrap_or(false)
+    if cfg!(windows) {
+        Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
+            .unwrap_or(false)
+    } else {
+        // `kill -0` không gửi tín hiệu, chỉ hỏi tiến trình còn đó không
+        Command::new("kill").args(["-0", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
+    }
+}
+
+/// Ép tắt tiến trình (khi dừng êm quá hạn).
+fn kill_pid(pid: u32) {
+    if cfg!(windows) {
+        let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output();
+    } else {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
+    }
 }
 
 /// PID của dịch vụ đang chạy: tiến trình do ta bật, hoặc tệp `edge.pid` mà tiến trình còn sống.
@@ -130,12 +193,24 @@ pub fn start(conf_path: &str) -> Result<Value, String> {
         return Err("edge-service đang chạy rồi".to_string());
     }
     let dir = data_dir(conf_path)?;
+    // Đã cài thành dịch vụ của hệ điều hành thì bật qua nó (để nhật ký, quyền và cơ chế tự chạy lại đúng như thật)
+    if managed_service_exists() {
+        start_managed()?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some((pid, _)) = running_pid(conf_path) {
+                return Ok(json!({ "pid": pid, "exe": "dịch vụ của hệ điều hành", "managed": true }));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        return Err("đã gửi lệnh bật dịch vụ nhưng 15 giây sau vẫn chưa thấy chạy, hãy xem nhật ký".to_string());
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("không tạo được thư mục dữ liệu: {e}"))?;
     let exe = match find_exe() {
         Some(exe) => exe,
         None => {
             build()?;
-            find_exe().ok_or("biên dịch xong nhưng không thấy edge-service.exe")?
+            find_exe().ok_or_else(|| format!("biên dịch xong nhưng không thấy {}", exe_name()))?
         }
     };
     let log = std::fs::File::create(dir.join("service.log")).map_err(|e| format!("không mở được service.log: {e}"))?;
@@ -167,7 +242,7 @@ pub fn stop(conf_path: &str) -> Result<Value, String> {
             return Ok(json!({ "pid": pid, "how": "êm" }));
         }
     }
-    let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output();
+    kill_pid(pid);
     let _ = std::fs::remove_file(dir.join("stop.flag"));
     if let Ok(mut guard) = SPAWNED.lock() {
         *guard = None;

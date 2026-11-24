@@ -1,0 +1,31 @@
+# edge.conf cho MÁY CHẠY THẬT (mini server tại trạm).
+#
+# Đặt ở chỗ cố định để dịch vụ, dev-console và script cài đặt luôn nhìn cùng một tệp:
+#   Windows: C:\ProgramData\FuelStation\edge.conf
+#   Linux:   /etc/fuel-station/edge.conf
+#
+# Script trong deploy/ tự tạo tệp này từ tham số cài đặt, không cần chép tay.
+# TUYỆT ĐỐI không đưa token thật vào git. Tệp thật chỉ nằm trên máy trạm, quyền đọc hạn chế.
+
+# Địa chỉ server (backend Go). Chạy thật nên dùng https.
+server_url = https://<tên-miền-server>
+
+# Mã trạm đúng như trên trang admin
+station_id = <MÃ-TRẠM>
+
+# Khóa API của trạm (do trang admin cấp). Không có giá trị mặc định.
+token = <KHÓA-API-CỦA-TRẠM>
+
+# Thư mục dữ liệu: edge.db, edge.pid, stop.flag, sync.flag, service.log đều nằm ở đây.
+# dev-console chỉ cần biết tệp edge.conf này, tự suy ra DB từ data_dir.
+#   Windows: C:\ProgramData\FuelStation\data
+#   Linux:   /var/lib/fuel-station
+data_dir = <THƯ-MỤC-DỮ-LIỆU>
+
+# Nói chuyện với server thật (mặc định là mock: dữ liệu giả, KHÔNG dùng khi chạy thật)
+cloud = http
+
+# Tùy chọn (bỏ comment nếu cần đổi):
+# max_limit_ml     = 500000   # lượng cài đặt mỗi lần mở khóa
+# step_interval_ms = 500      # nhịp điều phối
+# utc_offset_min   = 420      # múi giờ của máy chấm công (Việt Nam: UTC+7 = 420)

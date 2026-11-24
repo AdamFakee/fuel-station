@@ -12,7 +12,18 @@ import type { AuthProfile } from '../types';
  * Màn đăng nhập, cùng kiểu với trang đăng nhập của admin. Dùng chung tài khoản của admin (đăng nhập bằng email).
  * Phiên chỉ nằm trong bộ nhớ của app, tắt app là mất; không có "ghi nhớ đăng nhập" và không lưu mật khẩu ở đâu cả.
  */
-export function LoginScreen({ svcConf, onLoggedIn }: { svcConf: string; onLoggedIn: (profile: AuthProfile) => void }) {
+export function LoginScreen({
+  svcConf,
+  defaultConf,
+  onConfChange,
+  onLoggedIn,
+}: {
+  svcConf: string;
+  /** Nơi edge.conf nên nằm trên máy này, để báo khi không tìm thấy. */
+  defaultConf: string;
+  onConfChange: (path: string) => void;
+  onLoggedIn: (profile: AuthProfile) => void;
+}) {
   // Địa chỉ server lấy từ edge.conf của trạm, không cho nhập tay ở màn này
   const [server, setServer] = React.useState('');
   const [tenant, setTenant] = React.useState('');
@@ -126,6 +137,21 @@ export function LoginScreen({ svcConf, onLoggedIn }: { svcConf: string; onLogged
             </Button>
           </form>
 
+          {!server && (
+            <div className="mt-5 rounded-md bg-muted px-3 py-2 text-center text-xs text-muted-foreground">
+              Chưa tìm thấy tệp cấu hình của trạm{defaultConf ? ` (mặc định: ${defaultConf})` : ''}.{' '}
+              <button
+                type="button"
+                className="text-primary hover:underline"
+                onClick={async () => {
+                  const path = await tauriApi.pickFile('conf').catch(() => null);
+                  if (path) onConfChange(path);
+                }}
+              >
+                Chọn tệp edge.conf
+              </button>
+            </div>
+          )}
           <p className="mt-5 text-center text-xs text-muted-foreground">Chỉ dành cho tài khoản quản trị hoặc kỹ thuật (IT).</p>
         </div>
       </div>

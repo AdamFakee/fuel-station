@@ -1,0 +1,3 @@
+
+# Script Linux phải giữ LF dù chép từ Windows
+deploy/linux/* text eol=lf
