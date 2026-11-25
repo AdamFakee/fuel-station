@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { tauriApi } from '@/services/tauri';
-import { PeopleTable, SyncChips, useSyncOverview } from './sync-parts';
+import { ConnectionDiagnosis, PeopleTable, SyncChips, useSyncOverview } from './sync-parts';
 import { TerminalDirectoryPanel } from './terminal-directory';
 import { SyncChangesPanel } from './sync-changes';
 
@@ -57,7 +57,7 @@ export function PeopleView({ dbPath, svcConf, serviceRunning }: PeopleViewProps)
     <div className="space-y-4">
       <Card className="border py-0 shadow-xs">
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3">
-          {data ? <SyncChips overview={data} /> : <span className="text-sm text-muted-foreground">{loading ? 'Đang tải...' : 'Chưa có dữ liệu'}</span>}
+          {data ? <div className="space-y-3"><SyncChips overview={data} /><ConnectionDiagnosis overview={data} /></div> : <span className="text-sm text-muted-foreground">{loading ? 'Đang tải...' : 'Chưa có dữ liệu'}</span>}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" className="h-9" onClick={() => void reload()} disabled={loading}>
               <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Làm mới

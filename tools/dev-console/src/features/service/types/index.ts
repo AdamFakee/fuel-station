@@ -7,7 +7,6 @@ export interface ServiceStatus {
   uptime_s: number | null;
   exe: string | null;
   server_url: string | null;
-  station_id: string | null;
   /** `http` = server thật, `mock` = dữ liệu giả. */
   cloud: string;
   catalog_file: string | null;
@@ -44,6 +43,16 @@ export interface CloudCheck {
   local_cursor: string;
   server_cursor: number | null;
   pending_changes: number | null;
+  /** true khi còn nhiều hơn số đếm được (số trên chỉ là mốc chặn). */
+  pending_capped?: boolean;
+  /** Mã trạm mà khóa API này thuộc về (server trả khi khóa hợp lệ). */
+  station_code?: string | null;
+  /** Kết luận cụ thể kèm cách xử lý (xem `diagnosis.rs`). */
+  diagnosis: { code: string; level: 'ok' | 'warning' | 'error'; title: string; hint: string };
+  /** 7 ký tự cuối của khóa trong edge.conf, để đối chiếu với trang admin. */
+  key_tail: string | null;
+  /** Vài dòng lỗi gần nhất của dịch vụ khi nói chuyện với server. */
+  service_errors: string[];
 }
 
 export interface ServerCredential {

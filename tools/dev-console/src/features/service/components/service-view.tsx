@@ -10,7 +10,7 @@ import { StatCard } from '@/components/stat-card';
 import { tauriApi } from '@/services/tauri';
 import type { ServiceStatus } from '../types';
 import { CatalogCompareCard } from '@/features/dashboard/components/catalog-compare-card';
-import { DeviceCardView, PeopleTable, SalesTable, SyncChips, useSyncOverview } from './sync-parts';
+import { ConnectionDiagnosis, DeviceCardView, PeopleTable, SalesTable, SyncChips, useSyncOverview } from './sync-parts';
 
 interface ServiceViewProps {
   svcConf: string;
@@ -140,7 +140,7 @@ export function ServiceView({ svcConf, setSvcConf, svcStatus, loadSvcStatus, dbP
                   : 'Bấm "Bật dịch vụ" để kéo danh mục từ server và điều khiển các trụ'}
                 {svcStatus && (
                   <>
-                    {' · '}Trạm {svcStatus.station_id} · {svcStatus.cloud === 'http' ? 'nối server thật' : 'dùng dữ liệu giả'}
+                    {' · '}{svcStatus.cloud === 'http' ? 'nối server thật' : 'dùng dữ liệu giả'}
                     {svcConf && <> · File cấu hình: <span className="font-mono text-xs">{svcConf.split(/[\\/]/).pop()}</span></>}
                   </>
                 )}
@@ -211,6 +211,7 @@ export function ServiceView({ svcConf, setSvcConf, svcStatus, loadSvcStatus, dbP
 
         <TabsContent value="data" className="space-y-4 pt-2">
           {data && <SyncChips overview={data} />}
+          {data && <ConnectionDiagnosis overview={data} />}
           <CatalogCompareCard overview={data} svcConf={svcConf} serviceRunning={running} onSynced={reload} />
           <Card className="border shadow-xs">
             <CardHeader className="pb-2">

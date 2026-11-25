@@ -9,6 +9,7 @@ import {
   DeviceCardView,
   SalesTable,
   SyncChips,
+  ConnectionDiagnosis,
   formatLiters,
   useSyncOverview,
 } from '@/features/service/components/sync-parts';
@@ -32,7 +33,7 @@ export function DashboardView({ dbPath, svcConf, serviceRunning, servicePid }: D
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {data ? <SyncChips overview={data} /> : <span className="text-sm text-muted-foreground">{loading ? 'Đang tải...' : 'Chưa có dữ liệu'}</span>}
+        {data ? <div className="space-y-3"><SyncChips overview={data} /><ConnectionDiagnosis overview={data} /></div> : <span className="text-sm text-muted-foreground">{loading ? 'Đang tải...' : 'Chưa có dữ liệu'}</span>}
         <span
           className={`inline-flex items-center gap-2 rounded border px-3 py-1 text-sm font-medium ${
             serviceRunning

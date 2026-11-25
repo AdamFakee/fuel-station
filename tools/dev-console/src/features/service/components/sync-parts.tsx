@@ -307,14 +307,19 @@ function PumpDetailDialog({ open, onClose, device, dbPath, serviceRunning }: { o
 /** Ba chip tóm tắt: server, danh mục, giao dịch. */
 export function SyncChips({ overview }: { overview: SyncOverview }) {
   const { check, local } = overview;
-  const server: { tone: StatusTone; label: string } = !check.reachable
-    ? { tone: 'danger', label: 'Server: mất kết nối' }
-    : check.authenticated === false
-      ? { tone: 'danger', label: 'Server: khóa API sai' }
-      : { tone: 'success', label: `Server: đã kết nối${check.health_ms != null ? ` (${check.health_ms} ms)` : ''}` };
+  const diag = check.diagnosis;
+  const server: { tone: StatusTone; label: string } = diag
+    ? diag.level === 'ok'
+      ? { tone: 'success', label: `Server: đã kết nối${check.health_ms != null ? ` (${check.health_ms} ms)` : ''}` }
+      : { tone: diag.level === 'warning' ? 'warning' : 'danger', label: `Server: ${diag.title}` }
+    : !check.reachable
+      ? { tone: 'danger', label: 'Server: mất kết nối' }
+      : check.authenticated === false
+        ? { tone: 'danger', label: 'Server: khóa API sai' }
+        : { tone: 'success', label: `Server: đã kết nối${check.health_ms != null ? ` (${check.health_ms} ms)` : ''}` };
   const pending = check.pending_changes;
   const catalog: { tone: StatusTone; label: string } =
-    pending == null ? { tone: 'neutral', label: 'Danh mục: chưa rõ' } : pending === 0 ? { tone: 'success', label: 'Danh mục: đã đồng bộ' } : { tone: 'warning', label: `Danh mục: còn ${pending} thay đổi chưa kéo` };
+    pending == null ? { tone: 'neutral', label: 'Danh mục: chưa rõ' } : pending === 0 ? { tone: 'success', label: 'Danh mục: đã đồng bộ' } : { tone: 'warning', label: `Danh mục: còn ${check.pending_capped ? 'hơn ' : ''}${pending} thay đổi chưa kéo` };
   const count = (status: string) => local.outbox.find((o) => o.status === status)?.n ?? 0;
   const sales: { tone: StatusTone; label: string } =
     count('dead') > 0
@@ -329,6 +334,44 @@ export function SyncChips({ overview }: { overview: SyncOverview }) {
           {chip.label}
         </StatusBadge>
       ))}
+    </div>
+  );
+}
+
+/** Hộp chẩn đoán kết nối: chỉ hiện khi có vấn đề. Nói rõ nguyên nhân, cách xử lý, khóa đang dùng (7 ký tự cuối) và lỗi gần nhất của dịch vụ. */
+export function ConnectionDiagnosis({ overview }: { overview: SyncOverview }) {
+  const { check } = overview;
+  const diag = check.diagnosis;
+  if (!diag || diag.level === 'ok') return null;
+  const border = diag.level === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-red-300 bg-red-50 text-red-900';
+  return (
+    <div className={`rounded-lg border px-4 py-3 text-sm ${border}`} role="alert">
+      <p className="font-semibold">{diag.title}</p>
+      <p className="mt-1">{diag.hint}</p>
+      <dl className="mt-2 space-y-0.5 text-xs">
+        <div className="flex gap-2">
+          <dt className="w-28 shrink-0 opacity-70">Server</dt>
+          <dd className="font-mono">{check.server}</dd>
+        </div>
+        {check.key_tail && (
+          <div className="flex gap-2">
+            <dt className="w-28 shrink-0 opacity-70">Khóa trong edge.conf</dt>
+            <dd className="font-mono">…{check.key_tail} <span className="font-sans opacity-70">(đối chiếu với trang admin)</span></dd>
+          </div>
+        )}
+        {check.health_error && !check.reachable && (
+          <div className="flex gap-2">
+            <dt className="w-28 shrink-0 opacity-70">Lỗi gốc</dt>
+            <dd className="font-mono break-all">{check.health_error}</dd>
+          </div>
+        )}
+        {check.service_errors?.length > 0 && (
+          <div className="flex gap-2">
+            <dt className="w-28 shrink-0 opacity-70">Dịch vụ báo</dt>
+            <dd className="font-mono break-all">{check.service_errors.map((l, i) => <div key={i}>{l}</div>)}</dd>
+          </div>
+        )}
+      </dl>
     </div>
   );
 }

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::diagnosis::{self, Probe};
 use crate::ops;
 
 /// Tạo lệnh chạy ngầm: trên Windows ứng dụng giao diện (Tauri) mà gọi chương trình dòng lệnh (`sc`, `tasklist`, `taskkill`, `cargo`)
@@ -177,7 +178,6 @@ pub fn status(conf_path: &str) -> Value {
         "uptime_s": if running.is_some_and(|(_, who)| who == "dev-console") { uptime } else { None },
         "exe": find_exe().map(|p| p.to_string_lossy().into_owned()),
         "server_url": conf_value(conf_path, "server_url"),
-        "station_id": conf_value(conf_path, "station_id"),
         "cloud": conf_value(conf_path, "cloud").unwrap_or_else(|| "mock".to_string()),
         "catalog_file": conf_value(conf_path, "catalog_file"),
     })
@@ -422,6 +422,11 @@ pub fn cloud_check(conf_path: &str, db_path: Option<&str>) -> Result<Value, Stri
     let health = agent.get(&format!("{base}/healthz")).call();
     let health_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let reachable = health.is_ok();
+    let health_probe = match &health {
+        Ok(_) => Probe::Ok,
+        Err(ureq::Error::Status(code, _)) => Probe::Status(*code),
+        Err(ureq::Error::Transport(t)) => diagnosis::probe_from_transport(t.kind(), t.to_string()),
+    };
     let health_error = health.err().map(|e| e.to_string());
 
     let cursor = db_path
@@ -431,23 +436,51 @@ pub fn cloud_check(conf_path: &str, db_path: Option<&str>) -> Result<Value, Stri
     let mut auth_error: Option<String> = None;
     let mut pending_changes: Option<u64> = None;
     let mut server_cursor: Option<i64> = None;
+    let mut pending_capped = false;
+    let mut station_code: Option<String> = None;
+    let mut catalog_probe: Option<Probe> = None;
     if reachable {
-        match agent
-            .get(&format!("{base}/edge/v1/catalog/changes?cursor={cursor}&limit=500"))
-            .set("X-Api-Key", &token)
-            .call()
-        {
-            Ok(response) => {
+        // Kiểm tra khóa bằng /whoami: chỉ đọc, không tải dữ liệu, không làm mới mốc "đồng bộ cuối" của trạm. Backend cũ chưa có (404)
+        // thì quay lại cách cũ là hỏi danh mục (lúc đó số "chưa kéo" chỉ đếm được tối đa 500).
+        let whoami = agent.get(&format!("{base}/edge/v1/whoami?cursor={cursor}")).set("X-Api-Key", &token).call();
+        let result = match whoami {
+            Err(ureq::Error::Status(404, _)) => agent
+                .get(&format!("{base}/edge/v1/catalog/changes?cursor={cursor}&limit=500"))
+                .set("X-Api-Key", &token)
+                .call()
+                .map(|response| (response, false)),
+            other => other.map(|response| (response, true)),
+        };
+        match result {
+            Ok((response, is_whoami)) => {
                 authenticated = true;
+                catalog_probe = Some(Probe::Ok);
                 if let Ok(body) = response.into_string()
                     && let Ok(parsed) = serde_json::from_str::<Value>(&body)
                 {
-                    pending_changes = parsed["changes"].as_array().map(|c| c.len() as u64);
-                    server_cursor = parsed["next_cursor"].as_i64();
+                    if is_whoami {
+                        pending_changes = parsed["pending_changes"].as_u64();
+                        server_cursor = parsed["server_cursor"].as_i64();
+                        pending_capped = parsed["pending_capped"].as_bool().unwrap_or(false);
+                        station_code = parsed["station_code"].as_str().map(str::to_string);
+                    } else {
+                        pending_changes = parsed["changes"].as_array().map(|c| c.len() as u64);
+                        server_cursor = parsed["next_cursor"].as_i64();
+                        pending_capped = parsed["has_more"].as_bool().unwrap_or(false);
+                    }
                 }
             }
-            Err(ureq::Error::Status(code, _)) => auth_error = Some(format!("server trả {code}: khóa API (token) sai hoặc trạm bị tắt")),
-            Err(error) => auth_error = Some(error.to_string()),
+            Err(ureq::Error::Status(code, _)) => {
+                auth_error = Some(format!("server trả {code}"));
+                catalog_probe = Some(Probe::Status(code));
+            }
+            Err(error) => {
+                auth_error = Some(error.to_string());
+                catalog_probe = Some(match &error {
+                    ureq::Error::Transport(t) => diagnosis::probe_from_transport(t.kind(), t.to_string()),
+                    ureq::Error::Status(code, _) => Probe::Status(*code),
+                });
+            }
         }
     }
     Ok(json!({
@@ -460,6 +493,11 @@ pub fn cloud_check(conf_path: &str, db_path: Option<&str>) -> Result<Value, Stri
         "local_cursor": cursor,
         "server_cursor": server_cursor,
         "pending_changes": pending_changes,
+        "pending_capped": pending_capped,
+        "station_code": station_code,
+        "diagnosis": diagnosis::diagnose(&health_probe, catalog_probe.as_ref()).to_json(),
+        "key_tail": diagnosis::key_tail(&token),
+        "service_errors": diagnosis::server_errors_in_log(&log_tail(conf_path, 300).unwrap_or_default(), 3),
     }))
 }
 
