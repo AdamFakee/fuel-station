@@ -108,7 +108,7 @@ function Start-EdgeService {
 }
 
 function Resolve-NewExe {
-    $candidates = @($ExePath, (Join-Path $PSScriptRoot 'edge-service.exe'), (Join-Path $PSScriptRoot '..\..\target\release\edge-service.exe')) | Where-Object { $_ }
+    $candidates = @($ExePath, (Join-Path $PSScriptRoot 'edge-service.exe'), (Join-Path $PSScriptRoot '..\..\edge-service.exe'), (Join-Path $PSScriptRoot '..\..\target\release\edge-service.exe')) | Where-Object { $_ }
     foreach ($c in $candidates) { if (Test-Path $c) { return (Resolve-Path $c).Path } }
     throw 'Khong tim thay edge-service.exe moi. Truyen -ExePath <duong dan>.'
 }
@@ -245,7 +245,7 @@ function Read-TokenPrompt {
 function Install-ConsoleIfWanted([bool]$Wanted) {
     if (-not $Wanted) { Write-Host 'Bo qua Fuel Station Console (cai sau bang install-console.ps1).'; return }
     $installer = Join-Path $PSScriptRoot 'install-console.ps1'
-    $consoleExe = @($ConsoleExePath, (Join-Path $PSScriptRoot 'dev-console.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    $consoleExe = @($ConsoleExePath, (Join-Path $PSScriptRoot 'dev-console.exe'), (Join-Path $PSScriptRoot '..\..\dev-console.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if (-not (Test-Path $installer) -or -not $consoleExe) {
         Write-Warning 'Khong tim thay dev-console.exe hoac install-console.ps1 canh script: bo qua Fuel Station Console. Cai sau bang install-console.ps1 -ExePath <duong dan>.'
         return

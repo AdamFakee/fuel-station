@@ -41,7 +41,7 @@ assert_not_running() {
 }
 
 resolve_exe() {
-  for c in "$exe_path" "$HERE/dev-console" "$HERE/../../tools/dev-console/src-tauri/target/release/dev-console" "$HERE/../../target/release/dev-console"; do
+  for c in "$exe_path" "$HERE/dev-console" "$HERE/../../dev-console" "$HERE/../../tools/dev-console/src-tauri/target/release/dev-console" "$HERE/../../target/release/dev-console"; do
     [ -n "$c" ] && [ -f "$c" ] && { realpath "$c"; return; }
   done
   echo "Không tìm thấy dev-console mới. Truyền --exe <đường dẫn>." >&2; exit 1

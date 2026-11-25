@@ -70,7 +70,7 @@ start_service() {
 }
 
 resolve_exe() {
-  for c in "$exe_path" "$HERE/edge-service" "$HERE/../../target/release/edge-service"; do
+  for c in "$exe_path" "$HERE/edge-service" "$HERE/../../edge-service" "$HERE/../../target/release/edge-service"; do
     [ -n "$c" ] && [ -f "$c" ] && { realpath "$c"; return; }
   done
   echo "Không tìm thấy edge-service mới. Truyền --exe <đường dẫn>." >&2; exit 1
@@ -119,7 +119,7 @@ ask_conf() {
 install_console_if_wanted() {
   [ "${want_console:-1}" -eq 1 ] || { echo "Bỏ qua Fuel Station Console (cài sau bằng install-console.sh)."; return 0; }
   local ce="" c
-  for c in "$console_exe" "$HERE/dev-console"; do [ -n "$c" ] && [ -f "$c" ] && { ce=$(realpath "$c"); break; }; done
+  for c in "$console_exe" "$HERE/dev-console" "$HERE/../../dev-console"; do [ -n "$c" ] && [ -f "$c" ] && { ce=$(realpath "$c"); break; }; done
   if [ ! -f "$HERE/install-console.sh" ] || [ -z "$ce" ]; then
     echo "Không tìm thấy dev-console hoặc install-console.sh cạnh script: bỏ qua Fuel Station Console. Cài sau: sudo ./install-console.sh install --exe <đường dẫn>" >&2
     return 0

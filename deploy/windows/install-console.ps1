@@ -47,7 +47,7 @@ function Assert-NotRunning {
 }
 
 function Resolve-NewExe {
-    $candidates = @($ExePath, (Join-Path $PSScriptRoot 'dev-console.exe'), (Join-Path $PSScriptRoot '..\..\target\release\dev-console.exe'), (Join-Path $PSScriptRoot '..\..\tools\dev-console\src-tauri\target\release\dev-console.exe')) | Where-Object { $_ }
+    $candidates = @($ExePath, (Join-Path $PSScriptRoot 'dev-console.exe'), (Join-Path $PSScriptRoot '..\..\dev-console.exe'), (Join-Path $PSScriptRoot '..\..\target\release\dev-console.exe'), (Join-Path $PSScriptRoot '..\..\tools\dev-console\src-tauri\target\release\dev-console.exe')) | Where-Object { $_ }
     foreach ($c in $candidates) { if (Test-Path $c) { return (Resolve-Path $c).Path } }
     throw 'Khong tim thay dev-console.exe moi. Truyen -ExePath <duong dan>.'
 }
