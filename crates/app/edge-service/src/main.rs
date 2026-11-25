@@ -72,8 +72,7 @@ fn run() -> Result<(), String> {
     );
     let config = EdgeConfig::load(&path).map_err(|error| error.to_string())?;
     log::info!(
-        "trạm {} (server {}), dữ liệu ở {}",
-        config.station_id,
+        "server {}, dữ liệu ở {}",
         config.server_url,
         config.data_dir.display()
     );

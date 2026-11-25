@@ -10,9 +10,6 @@
 # Địa chỉ server (backend Go). Chạy thật nên dùng https.
 server_url = https://<tên-miền-server>
 
-# Mã trạm đúng như trên trang admin
-station_id = <MÃ-TRẠM>
-
 # Khóa API của trạm (do trang admin cấp). Không có giá trị mặc định.
 token = <KHÓA-API-CỦA-TRẠM>
 

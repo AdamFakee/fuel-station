@@ -1,4 +1,4 @@
-//! Cấu hình cục bộ **tối thiểu**: địa chỉ server, mã trạm, token, thư mục dữ liệu. KHÔNG có trụ, cảm biến, cổng COM hay máy chấm công
+//! Cấu hình cục bộ **tối thiểu**: địa chỉ server, token (khóa API của trạm), thư mục dữ liệu. KHÔNG có trụ, cảm biến, cổng COM hay máy chấm công
 //! (những thứ đó lấy từ server, xem `docs/07-local-data.md` mục 2.4).
 //!
 //! Định dạng: mỗi dòng `khóa = giá trị`, dòng bắt đầu bằng `#` là chú thích, dòng trống bỏ qua. Khóa lạ là lỗi (để bắt gõ nhầm).
@@ -6,7 +6,6 @@
 //! ```text
 //! # edge.conf
 //! server_url = https://cloud.example.com
-//! station_id = TRAM-01
 //! token      = bi-mat
 //! data_dir   = C:\fuel-station\data
 //! # tùy chọn:
@@ -104,8 +103,6 @@ pub fn resolve_conf_path(arg: Option<String>, env_conf: Option<String>, local_ex
 pub struct EdgeConfig {
     /// Địa chỉ server.
     pub server_url: String,
-    /// Mã trạm.
-    pub station_id: String,
     /// Token xác thực với server (không bao giờ ghi log).
     pub token: Secret,
     /// Thư mục dữ liệu (chứa DB).
@@ -141,7 +138,6 @@ impl EdgeConfig {
     /// [`ConfigError`] nếu dòng sai, khóa lạ, thiếu khóa bắt buộc hoặc số sai.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
         let mut server_url = None;
-        let mut station_id = None;
         let mut token = None;
         let mut data_dir = None;
         let mut max_limit_ml = 500_000;
@@ -166,7 +162,8 @@ impl EdgeConfig {
             let (key, value) = (key.trim(), value.trim());
             match key {
                 "server_url" => server_url = Some(value.to_string()),
-                "station_id" => station_id = Some(value.to_string()),
+                // Khóa cũ: trạm do khóa API quyết định, mã trạm không còn dùng. Vẫn chấp nhận để tệp đã cài không bị lỗi.
+                "station_id" => {}
                 "token" => token = Some(Secret::new(value)),
                 "data_dir" => data_dir = Some(PathBuf::from(value)),
                 "catalog_file" => catalog_file = Some(PathBuf::from(value)),
@@ -201,7 +198,6 @@ impl EdgeConfig {
 
         Ok(Self {
             server_url: server_url.ok_or(ConfigError::Missing("server_url"))?,
-            station_id: station_id.ok_or(ConfigError::Missing("station_id"))?,
             token: token.ok_or(ConfigError::Missing("token"))?,
             data_dir: data_dir.ok_or(ConfigError::Missing("data_dir"))?,
             max_limit_ml,

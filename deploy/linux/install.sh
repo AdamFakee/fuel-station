@@ -9,9 +9,9 @@
 # Script này chỉ lo dịch vụ. Ứng dụng xem và hỗ trợ (dev-console) cài riêng bằng install-console.sh, ở thư mục khác.
 #
 # Dùng:
-#   sudo ./install.sh install --exe ./edge-service --server-url https://server.example.com --station-id TRAM-01
+#   sudo ./install.sh install --exe ./edge-service --server-url https://server.example.com
 #   sudo ./install.sh install --exe ./edge-service            # cập nhật file chạy, giữ nguyên cấu hình
-#   sudo ./install.sh                                         # cài lần đầu có hỏi: server, mã trạm, khóa API, có cài dev-console không (mặc định có)
+#   sudo ./install.sh                                         # cài lần đầu có hỏi: server, khóa API, có cài dev-console không (mặc định có)
 #   sudo ./install.sh rollback
 #   sudo ./install.sh set-token                              # đặt hoặc đổi khóa API (khóa lấy từ trang admin)
 #   sudo ./install.sh uninstall [--purge-data]
@@ -31,13 +31,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 action=${1:-install}
 [ $# -gt 0 ] && shift || true
-exe_path="" server_url="" station_id="" token="${EDGE_TOKEN:-}" purge=0 force_conf=0
+exe_path="" server_url="" token="${EDGE_TOKEN:-}" purge=0 force_conf=0
 console_choice=ask console_exe="" no_prompt=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --exe) exe_path=$2; shift 2 ;;
     --server-url) server_url=$2; shift 2 ;;
-    --station-id) station_id=$2; shift 2 ;;
+    --station-id) shift 2 ;;   # không còn dùng (trạm do khóa API quyết định); chấp nhận để lệnh cũ không lỗi
     --token) token=$2; shift 2 ;;
     --purge-data) purge=1; shift ;;
     --force-conf) force_conf=1; shift ;;
@@ -96,23 +96,21 @@ ask_console() {
 # Hỏi các ô còn thiếu của edge.conf (chỉ khi cài lần đầu). Hủy cửa sổ thì thoát, chưa đổi gì.
 ask_conf() {
   [ -f "$CONF" ] && [ "$force_conf" -eq 0 ] && return 0
-  [ -n "$server_url" ] && [ -n "$station_id" ] && [ -n "$token" ] && return 0
+  [ -n "$server_url" ] && [ -n "$token" ] && return 0
   if use_gui; then
     local out
     out=$(zenity --forms --title="Cài đặt Fuel Station Edge" --text="Nhập thông tin của trạm. Khóa API do trang admin cấp (Trạng thái trạm & Đồng bộ)." \
-      --add-entry="Địa chỉ server (ví dụ https://server.example.com)" --add-entry="Mã trạm (station_id)" --add-password="Khóa API của trạm" --separator="|") \
+      --add-entry="Địa chỉ server (ví dụ https://server.example.com)" --add-password="Khóa API của trạm" --separator="|") \
       || { echo "Đã hủy, không thay đổi gì."; exit 0; }
-    IFS='|' read -r s_url s_id s_tok <<<"$out"
+    IFS='|' read -r s_url s_tok <<<"$out"
     [ -n "$server_url" ] || server_url=$s_url
-    [ -n "$station_id" ] || station_id=$s_id
     [ -n "$token" ] || token=$s_tok
   elif use_tty; then
     [ -n "$server_url" ] || read -rp "Địa chỉ server (ví dụ https://server.example.com): " server_url
-    [ -n "$station_id" ] || read -rp "Mã trạm (station_id): " station_id
     [ -n "$token" ] || { read -rsp "Khóa API của trạm: " token; echo; }
   fi
   token=$(printf '%s' "$token" | tr -d '[:space:]')
-  [ -n "$server_url" ] && [ -n "$station_id" ] && [ -n "$token" ] || { echo "Cài lần đầu cần địa chỉ server, mã trạm và khóa API (--server-url, --station-id, EDGE_TOKEN, hoặc chạy có hỏi)." >&2; exit 1; }
+  [ -n "$server_url" ] && [ -n "$token" ] || { echo "Cài lần đầu cần địa chỉ server và khóa API (--server-url, EDGE_TOKEN, hoặc chạy có hỏi)." >&2; exit 1; }
 }
 
 # Cài kèm dev-console bằng install-console.sh (thư mục riêng, không đụng dịch vụ). Lỗi ở đây không làm hỏng việc cài dịch vụ.
@@ -131,14 +129,13 @@ write_conf() {
   if [ -f "$CONF" ] && [ "$force_conf" -eq 0 ]; then
     echo "Giữ nguyên $CONF (dùng --force-conf nếu muốn ghi đè)."; return
   fi
-  [ -n "$server_url" ] && [ -n "$station_id" ] || { echo "Cài lần đầu cần --server-url và --station-id." >&2; exit 1; }
+  [ -n "$server_url" ] || { echo "Cài lần đầu cần --server-url." >&2; exit 1; }
   [ -n "$token" ] || { echo "Thiếu token." >&2; exit 1; }
   install -d -m 755 "$CONF_DIR"
   umask 027
   cat >"$CONF" <<EOF
 # edge.conf (tạo bởi deploy/linux/install.sh). Không đưa tệp này vào git.
 server_url = $server_url
-station_id = $station_id
 token = $token
 data_dir = $DATA_DIR
 cloud = http

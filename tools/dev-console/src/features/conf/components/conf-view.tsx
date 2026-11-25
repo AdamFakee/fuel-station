@@ -18,7 +18,6 @@ interface ConfViewProps {
 /** Ý nghĩa các khóa thường gặp, để người xem không phải đoán. */
 const KEY_HELP: Record<string, string> = {
   server_url: 'Địa chỉ server mà trạm kết nối tới',
-  station_id: 'Mã của trạm này trên server',
   token: 'Khóa API của trạm (ẩn vì là bí mật)',
   data_dir: 'Thư mục chứa dữ liệu của dịch vụ (edge.db, nhật ký)',
   cloud: 'Cách nối server: http là server thật, còn lại là dữ liệu giả',

@@ -6,18 +6,16 @@ use std::path::PathBuf;
 const MINIMAL: &str = "
 # edge.conf
 server_url = https://cloud.example.com
-station_id = TRAM-01
 token      = bi-mat
 data_dir   = C:\\fuel-station\\data
 ";
 
-/// đủ bốn khóa bắt buộc, còn lại dùng mặc định
+/// đủ ba khóa bắt buộc, còn lại dùng mặc định
 #[test]
 fn parses_the_minimal_config_with_defaults() {
     let config = EdgeConfig::parse(MINIMAL).expect("hợp lệ");
 
     assert_eq!(config.server_url, "https://cloud.example.com");
-    assert_eq!(config.station_id, "TRAM-01");
     assert_eq!(config.token.expose(), "bi-mat");
     assert_eq!(config.data_dir.to_string_lossy(), "C:\\fuel-station\\data");
     assert_eq!(
@@ -64,7 +62,7 @@ fn station_hardware_cannot_be_configured_locally() {
 #[test]
 fn reports_missing_keys_bad_lines_and_bad_numbers() {
     assert_eq!(
-        EdgeConfig::parse("server_url = x\nstation_id = y\ntoken = z")
+        EdgeConfig::parse("server_url = x\ntoken = z")
             .expect_err("thiếu")
             .to_string(),
         "thiếu khóa bắt buộc \"data_dir\""
@@ -137,4 +135,16 @@ fn default_conf_path_is_fixed_per_platform() {
     } else {
         assert_eq!(default_conf_path(None), PathBuf::from("/etc/fuel-station/edge.conf"));
     }
+}
+
+/// tệp đã cài từ bản cũ vẫn có dòng `station_id`: chấp nhận và bỏ qua, không báo khóa lạ
+#[test]
+fn still_accepts_the_retired_station_id_key() {
+    let text = format!("{MINIMAL}
+station_id = TRAM-01
+");
+
+    let config = EdgeConfig::parse(&text).expect("khóa cũ vẫn hợp lệ");
+
+    assert_eq!(config.server_url, "https://cloud.example.com");
 }

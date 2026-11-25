@@ -273,7 +273,6 @@ npx tauri build
       <p>Hộp <b>Đã cấp khóa API</b> hiện ra với:</p>
       <ul>
         <li><b>Khóa API</b> (dạng <code>edge_</code> và 48 ký tự). Bấm <b>Sao chép</b> và cất ngay.</li>
-        <li><b>Mã trạm</b> (<code>station_id</code>), dạng <code>EDGE-&lt;mã chi nhánh&gt;</code>: ghi lại để điền khi cài.</li>
       </ul>
       <p>Tick <b>Tôi đã lưu khóa này</b> rồi bấm <b>Đóng</b>.</p>
       <div class="note bad"><span class="ic">!</span><div><p><b>Khóa chỉ hiện đúng một lần.</b> Đóng hộp là không xem lại được vì server chỉ giữ bản băm. Mất khóa thì chỉ có cách <b>Cấp lại</b> (xem mục <a href="#doi-khoa">Đổi hoặc cấp lại khóa</a>).</p><p>Không gửi khóa qua chat hay email công khai, không đưa vào git.</p></div></div>
@@ -311,7 +310,7 @@ npx tauri build
       <h3>Cài lần đầu: script tự hỏi</h3>
       <p>Chạy script không tham số. Nó hỏi mọi thứ còn thiếu <b>trước khi đụng vào máy</b>, bấm <b>Hủy</b> là không thay đổi gì:</p>
       <ol>
-        <li><b>Địa chỉ server</b> (ví dụ <code>https://server.example.com</code>), <b>mã trạm</b> (<code>station_id</code> từ bước 1), <b>khóa API</b> (ô che ký tự, dán khóa đã sao chép).</li>
+        <li><b>Địa chỉ server</b> (ví dụ <code>https://server.example.com</code>), <b>khóa API</b> (ô che ký tự, dán khóa đã sao chép).</li>
         <li><b>Có cài kèm Fuel Station Console (dev-console) hay không.</b> Mặc định là <b>có</b>.</li>
       </ol>
 
@@ -341,11 +340,11 @@ sudo ./deploy/linux/install.sh install --exe ./edge-service</pre><button type="b
       <h3>Cài tự động, không hỏi</h3>
       <div class="win-only"><div class="cmd"><pre>$env:EDGE_TOKEN = '&lt;khóa API&gt;'
 .\deploy\windows\install.ps1 -ExePath .\edge-service.exe `
-    -ServerUrl https://server.example.com -StationId EDGE-CN-2026-0001 `
+    -ServerUrl https://server.example.com `
     -Console yes -NoPrompt</pre><button type="button">Sao chép</button></div></div>
       <div class="lin-only"><div class="cmd"><pre>export EDGE_TOKEN='&lt;khóa API&gt;'
 sudo -E ./deploy/linux/install.sh install --exe ./edge-service \
-    --server-url https://server.example.com --station-id EDGE-CN-2026-0001 \
+    --server-url https://server.example.com \
     --console yes --no-prompt</pre><button type="button">Sao chép</button></div></div>
       <p class="muted"><code>-Console</code> / <code>--console</code> nhận <code>yes</code>, <code>no</code>, <code>ask</code> (mặc định, hỏi và chọn có). Thiếu thông tin bắt buộc mà không được phép hỏi thì script báo lỗi.</p>
       <div class="note warn"><span class="ic">!</span><div><p>Nên truyền khóa qua biến môi trường <code>EDGE_TOKEN</code> hoặc nhập khi script hỏi, <b>không gõ khóa vào dòng lệnh</b> để khỏi lọt vào lịch sử lệnh và danh sách tiến trình.</p></div></div>
@@ -504,7 +503,7 @@ sudo ./deploy/linux/install-console.sh uninstall         <span class="c"># gỡ 
       <div class="tw"><table>
         <tr><th style="width:26%">Hiện tượng</th><th style="width:30%">Thường do</th><th>Cách xử lý</th></tr>
         <tr><td>Admin báo trạm <span class="badge off">Offline</span></td><td>Dịch vụ không chạy, mất mạng, hoặc khóa sai/đã thu hồi</td><td>Xem <a href="#kiem-tra">4.1</a> (dịch vụ có chạy không). Nhật ký có <code>401</code> hoặc "không hợp lệ" thì đổi khóa theo <a href="#doi-khoa">mục này</a>. Kiểm tra mini server có ra được địa chỉ server không.</td></tr>
-        <tr><td>Dịch vụ không lên, nhật ký báo thiếu khóa lạ</td><td><code>edge.conf</code> sai: khóa lạ, thiếu <code>server_url</code>, <code>station_id</code>, <code>token</code> hoặc <code>data_dir</code></td><td>Mở <code>edge.conf</code>, đối chiếu với <code>deploy/edge.conf.example</code>. Hoặc cài lại với <span class="win-only"><code>-ForceConf</code></span><span class="lin-only"><code>--force-conf</code></span> để ghi đè.</td></tr>
+        <tr><td>Dịch vụ không lên, nhật ký báo thiếu khóa lạ</td><td><code>edge.conf</code> sai: khóa lạ, thiếu <code>server_url</code>, <code>token</code> hoặc <code>data_dir</code></td><td>Mở <code>edge.conf</code>, đối chiếu với <code>deploy/edge.conf.example</code>. Hoặc cài lại với <span class="win-only"><code>-ForceConf</code></span><span class="lin-only"><code>--force-conf</code></span> để ghi đè.</td></tr>
         <tr class="win-only"><td>"Khong tim thay NSSM"</td><td>NSSM chưa cài hoặc không có trong <code>PATH</code></td><td>Tải từ nssm.cc, giải nén, thêm vào <code>PATH</code> hoặc truyền <code>-NssmPath &lt;đường dẫn nssm.exe&gt;</code>.</td></tr>
         <tr class="win-only"><td>PowerShell không cho chạy script</td><td>Chính sách thực thi</td><td><code>powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1</code></td></tr>
         <tr class="lin-only"><td>Script báo lỗi lạ khi chạy</td><td>Script bị đổi kết thúc dòng thành CRLF khi chép</td><td><code>sed -i 's/\r$//' deploy/linux/*.sh</code> rồi chạy lại.</td></tr>
@@ -547,7 +546,6 @@ sudo ./deploy/linux/install-console.sh uninstall         <span class="c"># gỡ 
 
       <h3>Mẫu <code>edge.conf</code></h3>
       <div class="cmd"><pre>server_url = https://server.example.com
-station_id = EDGE-CN-2026-0001
 token = edge_...                     <span class="c"># khóa API từ admin, KHÔNG đưa vào git</span>
 data_dir = <span class="win-only">C:\ProgramData\FuelStation\data</span><span class="lin-only">/var/lib/fuel-station</span>
 cloud = http                          <span class="c"># bắt buộc khi chạy thật (mặc định là mock = dữ liệu giả)</span>

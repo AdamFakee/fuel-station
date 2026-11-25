@@ -188,9 +188,8 @@ pub fn read_pump_status(sensor: &SensorEntry) -> Result<PumpReading, String> {
 // ---------- cấu hình edge-service (edge.conf) ----------
 
 /// Các khóa của `edge.conf`, theo thứ tự ghi ra, kèm chú thích.
-const EDGE_KEYS: [(&str, &str); 9] = [
+const EDGE_KEYS: [(&str, &str); 8] = [
     ("server_url", "địa chỉ server (bắt buộc)"),
-    ("station_id", "mã trạm (bắt buộc)"),
     ("token", "token server (bắt buộc)"),
     ("data_dir", "thư mục dữ liệu (bắt buộc)"),
     ("catalog_file", "tệp catalog thay server khi dev"),
@@ -918,7 +917,7 @@ mod discover_tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("edge.db"), b"").unwrap();
         let conf = dir.join("edge.conf");
-        std::fs::write(&conf, format!("server_url = http://x\nstation_id = T\ntoken = t\ndata_dir = {}\n", data.display())).unwrap();
+        std::fs::write(&conf, format!("server_url = http://x\ntoken = t\ndata_dir = {}\n", data.display())).unwrap();
 
         let found = discover_with(Some(conf.to_string_lossy().into_owned()), None);
         assert_eq!(found.edge_conf.as_deref(), conf.to_str());

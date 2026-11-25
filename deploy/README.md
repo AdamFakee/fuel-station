@@ -53,7 +53,7 @@ Không thấy thì màn đăng nhập của dev-console hiện nút "Chọn tệ
 
 Mẫu: [`edge.conf.example`](edge.conf.example). Script cài đặt tự tạo tệp thật từ tham số, không cần chép tay.
 
-Các khóa bắt buộc: `server_url`, `station_id`, `token`, `data_dir`. Khi chạy thật phải có `cloud = http` (mặc định là `mock`, dữ liệu giả).
+Các khóa bắt buộc: `server_url`, `token` (khóa API của trạm), `data_dir`. Khóa `station_id` của bản cũ không còn dùng (trạm do khóa API quyết định); dòng này còn trong tệp thì được bỏ qua. Khi chạy thật phải có `cloud = http` (mặc định là `mock`, dữ liệu giả).
 
 - **Token là bí mật:** không đưa vào git. Truyền bằng biến môi trường `EDGE_TOKEN` hoặc nhập khi script hỏi, không gõ vào dòng lệnh để khỏi lọt lịch sử lệnh. Tệp thật có quyền hạn chế: Windows chỉ Administrators và SYSTEM, Linux `640 root:fuelstation`.
 - **Không có trụ, cổng COM hay máy chấm công trong tệp này.** Những thứ đó lấy từ server. Chạy trên Linux thì tên cổng COM đặt trên trang admin phải theo kiểu Linux (`/dev/ttyUSB0`, `/dev/ttyS0`), không phải `COM7`.
@@ -106,7 +106,7 @@ Cần PowerShell chạy bằng quyền Administrator và [NSSM](https://nssm.cc)
 
 # Cài lần đầu không hỏi (tự động hóa); token lấy từ $env:EDGE_TOKEN
 $env:EDGE_TOKEN = '<khóa API của trạm>'
-.\deploy\windows\install.ps1 -ExePath .\edge-service.exe -ServerUrl https://server.example.com -StationId TRAM-01 -Console yes -NoPrompt
+.\deploy\windows\install.ps1 -ExePath .\edge-service.exe -ServerUrl https://server.example.com -Console yes -NoPrompt
 
 # Cập nhật file chạy (giữ nguyên cấu hình, dữ liệu)
 .\deploy\windows\install.ps1 -ExePath .\edge-service.exe
@@ -130,7 +130,7 @@ sudo ./deploy/linux/install.sh install --exe ./edge-service
 
 # Cài lần đầu không hỏi (tự động hóa)
 export EDGE_TOKEN='<khóa API của trạm>'
-sudo -E ./deploy/linux/install.sh install --exe ./edge-service --server-url https://server.example.com --station-id TRAM-01 --console yes --no-prompt
+sudo -E ./deploy/linux/install.sh install --exe ./edge-service --server-url https://server.example.com --console yes --no-prompt
 
 # Cập nhật file chạy (giữ nguyên cấu hình, dữ liệu)
 sudo ./deploy/linux/install.sh install --exe ./edge-service

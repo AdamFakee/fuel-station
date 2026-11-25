@@ -14,7 +14,7 @@
 
 .EXAMPLE
   # Cài lần đầu (token đọc từ biến môi trường hoặc hỏi, không để lại trong lịch sử lệnh)
-  .\install.ps1 -ExePath .\edge-service.exe -ServerUrl https://server.example.com -StationId TRAM-01
+  .\install.ps1 -ExePath .\edge-service.exe -ServerUrl https://server.example.com
 
 .EXAMPLE
   # Cập nhật file chạy (giữ nguyên cấu hình, dữ liệu)
@@ -34,7 +34,7 @@
 
 .EXAMPLE
   # Cài không hỏi gì, không cài dev-console
-  .\install.ps1 -ServerUrl https://server.example.com -StationId TRAM-01 -Console no -NoPrompt
+  .\install.ps1 -ServerUrl https://server.example.com -Console no -NoPrompt
 #>
 [CmdletBinding()]
 param(
@@ -43,6 +43,7 @@ param(
     # File edge-service.exe mới (mặc định: cạnh script, hoặc target\release của dự án)
     [string]$ExePath,
     [string]$ServerUrl,
+    # Không còn dùng (trạm do khóa API quyết định); giữ tham số để lệnh cũ không báo lỗi.
     [string]$StationId,
     # Khóa API của trạm. Không truyền thì lấy từ biến môi trường EDGE_TOKEN, không có thì hỏi.
     [string]$Token,
@@ -129,7 +130,7 @@ function Read-PlainFromSecure($secure) {
 }
 
 # Cửa sổ cài đặt: các ô còn thiếu của edge.conf (chỉ cài lần đầu) và lựa chọn cài dev-console (mặc định có). Bấm Hủy trả về $null.
-function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server, [string]$Station) {
+function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server) {
     $form = New-Object Windows.Forms.Form
     $form.Text = 'Cài đặt Fuel Station Edge'
     $form.StartPosition = 'CenterScreen'
@@ -147,7 +148,7 @@ function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server, [s
         $intro.SetBounds(16, $y, $width - 32, 40)
         $form.Controls.Add($intro)
         $y += 48
-        foreach ($field in @(@('server', 'Địa chỉ server (ví dụ https://server.example.com)', $Server, $false), @('station', 'Mã trạm (station_id)', $Station, $false), @('token', 'Khóa API của trạm', '', $true))) {
+        foreach ($field in @(@('server', 'Địa chỉ server (ví dụ https://server.example.com)', $Server, $false), @('token', 'Khóa API của trạm', '', $true))) {
             $label = New-Object Windows.Forms.Label
             $label.Text = $field[1]
             $label.SetBounds(16, $y, $width - 32, 22)
@@ -185,8 +186,8 @@ function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server, [s
     $form.CancelButton = $cancel
     $form.ClientSize = New-Object Drawing.Size($width, ($y + 52))
     $ok.Add_Click({
-        if ($AskConf -and (-not $boxes['server'].Text.Trim() -or -not $boxes['station'].Text.Trim() -or -not $boxes['token'].Text.Trim())) {
-            [void][Windows.Forms.MessageBox]::Show('Hãy nhập đủ địa chỉ server, mã trạm và khóa API.', 'Còn thiếu thông tin')
+        if ($AskConf -and (-not $boxes['server'].Text.Trim() -or -not $boxes['token'].Text.Trim())) {
+            [void][Windows.Forms.MessageBox]::Show('Hãy nhập đủ địa chỉ server và khóa API.', 'Còn thiếu thông tin')
             return
         }
         $form.DialogResult = [Windows.Forms.DialogResult]::OK
@@ -198,7 +199,6 @@ function Show-SetupDialog([bool]$AskConf, [bool]$AskConsole, [string]$Server, [s
     $answer = @{ WithConsole = $true }
     if ($AskConf) {
         $answer.ServerUrl = $boxes['server'].Text.Trim()
-        $answer.StationId = $boxes['station'].Text.Trim()
         $answer.Token = ($boxes['token'].Text -replace '\s', '')
     }
     if ($check) { $answer.WithConsole = $check.Checked }
@@ -258,14 +258,13 @@ function Write-Conf {
         Write-Host "Giu nguyen $ConfFile (dung -ForceConf neu muon ghi de)."
         return
     }
-    if (-not $ServerUrl -or -not $StationId) { throw 'Cai lan dau can -ServerUrl va -StationId.' }
+    if (-not $ServerUrl) { throw 'Cai lan dau can -ServerUrl.' }
     if (-not $Token) { $Token = $env:EDGE_TOKEN }
     if (-not $Token) { $Token = Read-TokenPrompt }
     if (-not $Token) { throw 'Thieu token.' }
     $text = @"
 # edge.conf (tao boi deploy\windows\install.ps1). Khong dua tep nay vao git.
 server_url = $ServerUrl
-station_id = $StationId
 token = $Token
 data_dir = $DataDir
 cloud = http
@@ -286,26 +285,25 @@ function Install-Edge {
     # Fuel Station Console hay không (mặc định có).
     if (-not $Token) { $script:Token = $env:EDGE_TOKEN }
     $needConf = (-not (Test-Path $ConfFile)) -or $ForceConf
-    $missingConf = $needConf -and (-not $ServerUrl -or -not $StationId -or -not $Token)
+    $missingConf = $needConf -and (-not $ServerUrl -or -not $Token)
     $askConsole = ($Console -eq 'ask') -and -not $NoPrompt
     $wantConsole = ($Console -ne 'no')
     if (($missingConf -or $askConsole) -and (Test-CanShowGui)) {
-        $answer = Show-SetupDialog $missingConf $askConsole $ServerUrl $StationId
+        $answer = Show-SetupDialog $missingConf $askConsole $ServerUrl
         if ($null -eq $answer) { Write-Host 'Da huy, khong thay doi gi.'; return }
-        if ($missingConf) { $script:ServerUrl = $answer.ServerUrl; $script:StationId = $answer.StationId; $script:Token = $answer.Token }
+        if ($missingConf) { $script:ServerUrl = $answer.ServerUrl; $script:Token = $answer.Token }
         if ($askConsole) { $wantConsole = $answer.WithConsole }
     } elseif ($missingConf -and -not $NoPrompt) {
         # Khong co giao dien (SSH, Server Core): hoi trong cua so lenh
         if (-not $ServerUrl) { $script:ServerUrl = Read-Host 'Dia chi server (vi du https://server.example.com)' }
-        if (-not $StationId) { $script:StationId = Read-Host 'Ma tram (station_id)' }
         if (-not $Token) { $script:Token = Read-TokenPrompt }
         if ($askConsole) { $reply = Read-Host 'Cai kem Fuel Station Console? [Y/n]'; $wantConsole = -not ($reply -match '^(n|no)$') }
     } elseif ($askConsole) {
         $reply = Read-Host 'Cai kem Fuel Station Console? [Y/n]'
         $wantConsole = -not ($reply -match '^(n|no)$')
     }
-    if ($missingConf -and (-not $ServerUrl -or -not $StationId -or -not $Token)) {
-        throw 'Cai lan dau can dia chi server, ma tram va khoa API (truyen -ServerUrl -StationId va EDGE_TOKEN, hoac de script hien hop nhap).'
+    if ($missingConf -and (-not $ServerUrl -or -not $Token)) {
+        throw 'Cai lan dau can dia chi server va khoa API (truyen -ServerUrl va EDGE_TOKEN, hoac de script hien hop nhap).'
     }
 
     New-Item -ItemType Directory -Force -Path $BinDir, $ConfDir, $DataDir | Out-Null
