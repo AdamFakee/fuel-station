@@ -152,6 +152,7 @@
     <a href="#dev-console"><i>5</i>Dùng dev-console</a>
     <div class="group">Vận hành</div>
     <a href="#doi-khoa"><i>•</i>Đổi hoặc cấp lại khóa</a>
+    <a href="#so-the-nfc"><i>•</i>Đổi mã thẻ NFC sang số thẻ</a>
     <a href="#cap-nhat"><i>•</i>Cập nhật, quay lại bản cũ</a>
     <a href="#go"><i>•</i>Gỡ cài đặt</a>
     <a href="#su-co"><i>•</i>Xử lý sự cố</a>
@@ -298,6 +299,7 @@ npx tauri build
   deploy/linux/install.sh
   deploy/linux/install-console.sh</pre></div>
       <p class="lin-only">Nếu chép từ máy Windows sang, script đã được giữ kết thúc dòng LF. Cần cấp quyền chạy: <code>chmod +x deploy/linux/*.sh edge-service dev-console</code>.</p>
+      <div class="note warn win-only"><span class="ic">!</span><div><p><b>Chạy trong PowerShell, không phải cmd.</b> Gõ <code>.\install.ps1</code> trong cửa sổ cmd (Command Prompt) sẽ hiện hộp "Select an app to open this .ps1 file" vì cmd không chạy được tệp <code>.ps1</code>. Mở <b>PowerShell</b> (Start → gõ PowerShell → chuột phải → Run as administrator), hoặc ở cmd gõ <code>powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1</code>.</p></div></div>
       <p class="win-only muted">Nếu PowerShell chặn chạy script, dùng <code>powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1</code> hoặc chạy <code>Set-ExecutionPolicy -Scope Process Bypass</code> trước.</p>
     </div>
   </section>
@@ -417,6 +419,40 @@ tail -n 20 /var/lib/fuel-station/service.log      <span class="c"># hoặc: jour
       <ol start="3"><li>Lệnh hiện hộp nhập khóa (ký tự bị che), chỉ thay đúng dòng <code>token</code> trong <code>edge.conf</code>, giữ nguyên quyền tệp, rồi khởi động lại dịch vụ. Trạm báo <span class="badge ok">Online</span> trở lại là xong.</li></ol>
       <div class="note warn"><span class="ic">!</span><div><p><b>Cấp lại làm khóa cũ chết ngay.</b> Từ lúc bấm đến lúc đặt khóa mới, trạm mất kết nối với server. Thiết bị vẫn an toàn: giao dịch nằm trong hàng đợi của trạm và tự gửi bù khi kết nối lại.</p><p><b>Thu hồi</b> thì khóa chết và trạm chuyển sang ngừng hoạt động cho đến khi cấp khóa mới.</p></div></div>
       <p class="muted">Mọi lần cấp, cấp lại, thu hồi đều ghi vào <b>Nhật ký thao tác</b> kèm người làm và địa chỉ IP (không ghi khóa).</p>
+    </div>
+  </section>
+
+  <section id="so-the-nfc">
+    <h2>Đổi mã thẻ NFC sang số thẻ</h2>
+    <div class="card">
+      <p>Đầu đọc hiện mã thẻ (UID) dạng <b>hex từng byte</b>, ví dụ <code>3B:9D:EE:A5</code>. Admin, server, Rust và máy chấm công đều dùng <b>số thập phân</b>, nên phải đổi trước khi nhập vào ô <b>Số thẻ NFC</b> của tài xế hoặc xe.</p>
+      <h3>Công thức</h3>
+      <div class="flow">
+        <span class="step">Lấy các byte theo thứ tự đọc được</span><span class="sep">→</span>
+        <span class="step">Viết ngược thứ tự byte</span><span class="sep">→</span>
+        <span class="step">Đổi chuỗi hex mới sang thập phân</span>
+      </div>
+      <p>Gọi là <b>little-endian</b>: byte đọc đầu tiên là byte thấp nhất của số. Ví dụ <code>3B:9D:EE:A5</code> → đảo thành <code>A5 EE 9D 3B</code> → <code>0xA5EE9D3B</code> = <b>2783878459</b>.</p>
+      <div class="tw"><table>
+        <thead><tr><th>Hex đọc được</th><th>Sau khi đảo byte</th><th>Số thẻ nhập vào admin</th></tr></thead>
+        <tbody>
+          <tr><td><code>3B:9D:EE:A5</code></td><td><code>A5EE9D3B</code></td><td><code>2783878459</code></td></tr>
+          <tr><td><code>4D:E7:D9:9F</code></td><td><code>9FD9E74D</code></td><td><code>2681857869</code></td></tr>
+          <tr><td><code>9B:A1:2E:6D</code></td><td><code>6D2EA19B</code></td><td><code>1831772571</code></td></tr>
+        </tbody>
+      </table></div>
+      <h3>Đổi nhanh bằng lệnh</h3>
+      <p>PowerShell, thay dãy byte ở giữa bằng byte của thẻ (theo thứ tự đọc được, <b>không cần đảo tay</b>):</p>
+      <div class="cmd"><pre>[BitConverter]::ToUInt32([byte[]](0x3B,0x9D,0xEE,0xA5),0)</pre><button type="button">Sao chép</button></div>
+      <p>Python:</p>
+      <div class="cmd"><pre>int.from_bytes(bytes.fromhex("3B9DEEA5"), "little")</pre><button type="button">Sao chép</button></div>
+      <h3>Nhập vào hệ thống</h3>
+      <ul>
+        <li>Tài xế: menu <b>Phương tiện &amp; Tài xế → Tài xế &amp; Nhận diện</b>, ô <b>Số thẻ NFC</b>.</li>
+        <li>Xe: menu <b>Phương tiện &amp; Tài xế → Danh mục Xe</b>, ô <b>Số thẻ NFC</b>.</li>
+        <li>Mỗi số thẻ chỉ thuộc <b>một</b> tài xế hoặc xe. Nhập số đã có người dùng thì server báo trùng.</li>
+      </ul>
+      <div class="note warn"><span class="ic">!</span><div><p><b>Quẹt thẻ mà không nhận ra</b> thường do đổi sai thứ tự byte (đổi theo thứ tự đọc được mà không đảo sẽ ra số khác). Kiểm tra bằng một thẻ đã biết số đúng, ví dụ ba thẻ ở bảng trên.</p></div></div>
     </div>
   </section>
 
