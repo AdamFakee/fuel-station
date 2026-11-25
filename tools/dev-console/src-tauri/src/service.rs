@@ -13,6 +13,18 @@ use serde_json::{Value, json};
 
 use crate::ops;
 
+/// Tạo lệnh chạy ngầm: trên Windows ứng dụng giao diện (Tauri) mà gọi chương trình dòng lệnh (`sc`, `tasklist`, `taskkill`, `cargo`)
+/// thì hệ điều hành mở một cửa sổ terminal nhấp nháy. `CREATE_NO_WINDOW` chặn việc đó. Mọi lệnh phụ trong tệp này phải đi qua đây.
+fn hidden_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command
+}
+
 /// Tiến trình do công cụ này bật (nếu có).
 struct Spawned {
     child: Child,
@@ -93,18 +105,18 @@ fn find_exe() -> Option<PathBuf> {
 /// Dịch vụ đã đăng ký với hệ điều hành chưa (bằng script trong `deploy/`). Có thì bật và dừng thông qua nó.
 fn managed_service_exists() -> bool {
     if cfg!(windows) {
-        Command::new("sc").args(["query", SERVICE_NAME_WINDOWS]).output().map(|o| o.status.success()).unwrap_or(false)
+        hidden_command("sc").args(["query", SERVICE_NAME_WINDOWS]).output().map(|o| o.status.success()).unwrap_or(false)
     } else {
-        Command::new("systemctl").args(["cat", &format!("{SERVICE_NAME_LINUX}.service")]).output().map(|o| o.status.success()).unwrap_or(false)
+        hidden_command("systemctl").args(["cat", &format!("{SERVICE_NAME_LINUX}.service")]).output().map(|o| o.status.success()).unwrap_or(false)
     }
 }
 
 /// Bật dịch vụ đã đăng ký với hệ điều hành. Cần quyền: người dùng phải thuộc nhóm được phép (xem `deploy/README.md`).
 fn start_managed() -> Result<(), String> {
     let output = if cfg!(windows) {
-        Command::new("sc").args(["start", SERVICE_NAME_WINDOWS]).output()
+        hidden_command("sc").args(["start", SERVICE_NAME_WINDOWS]).output()
     } else {
-        Command::new("systemctl").args(["start", SERVICE_NAME_LINUX]).output()
+        hidden_command("systemctl").args(["start", SERVICE_NAME_LINUX]).output()
     }
     .map_err(|e| format!("không chạy được lệnh bật dịch vụ: {e}"))?;
     if output.status.success() {
@@ -116,23 +128,23 @@ fn start_managed() -> Result<(), String> {
 
 fn pid_alive(pid: u32) -> bool {
     if cfg!(windows) {
-        Command::new("tasklist")
+        hidden_command("tasklist")
             .args(["/FI", &format!("PID eq {pid}"), "/NH"])
             .output()
             .map(|out| String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
             .unwrap_or(false)
     } else {
         // `kill -0` không gửi tín hiệu, chỉ hỏi tiến trình còn đó không
-        Command::new("kill").args(["-0", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
+        hidden_command("kill").args(["-0", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
     }
 }
 
 /// Ép tắt tiến trình (khi dừng êm quá hạn).
 fn kill_pid(pid: u32) {
     if cfg!(windows) {
-        let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output();
+        let _ = hidden_command("taskkill").args(["/PID", &pid.to_string(), "/F"]).output();
     } else {
-        let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
+        let _ = hidden_command("kill").args(["-9", &pid.to_string()]).output();
     }
 }
 
@@ -174,7 +186,7 @@ pub fn status(conf_path: &str) -> Value {
 /// Biên dịch `edge-service` (khi chưa có tệp chạy). Trả nhật ký biên dịch rút gọn.
 fn build() -> Result<(), String> {
     let root = project_root().ok_or("không tìm thấy gốc dự án để biên dịch edge-service")?;
-    let output = Command::new("cargo")
+    let output = hidden_command("cargo")
         .args(["build", "-p", "edge-service"])
         .current_dir(&root)
         .output()
