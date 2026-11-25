@@ -97,11 +97,6 @@ pub fn login(server: &str, tenant_code: &str, username: &str, password: &str) ->
         let role = user["role_name"].as_str().unwrap_or("hiện tại");
         return Err(format!("Vai trò {role} không có quyền dùng công cụ này (cần quyền xem trạng thái trạm và đồng bộ: ADMIN hoặc IT)"));
     }
-    if user["must_change_password"].as_bool().unwrap_or(false) {
-        let _ = agent().post(&format!("{base}/v1/auth/logout")).set("Authorization", &format!("Bearer {token}")).call();
-        return Err("Tài khoản đang bị yêu cầu đổi mật khẩu, hãy đăng nhập trang admin để đổi trước".to_string());
-    }
-
     let profile = json!({
         "full_name": user["full_name"],
         "username": user["username"],
