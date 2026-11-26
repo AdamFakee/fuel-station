@@ -27,6 +27,7 @@ use topology_planner::PumpActivity;
 
 use crate::outbox_relay::{OutboxRelay, RelaySettings};
 use crate::pump_controller::ControllerSettings;
+use crate::retire_task::PumpRetirer;
 use crate::sync_task::{SwappableAdmin, SyncRunner, SyncSettings};
 use crate::topology_task::{ExecutionMode, Supervisor};
 
@@ -94,6 +95,7 @@ pub struct EdgeService {
     supervisor: Supervisor,
     sync: SyncRunner,
     relay: OutboxRelay,
+    retirer: PumpRetirer,
     admin: Arc<SwappableAdmin>,
     mode: ExecutionMode,
 }
@@ -117,6 +119,7 @@ impl EdgeService {
             ),
             sync: SyncRunner::new(ports.clone(), settings.sync.clone()),
             relay: OutboxRelay::new(&ports, settings.relay.clone()),
+            retirer: PumpRetirer::new(ports),
             admin,
             mode,
         }
@@ -125,8 +128,9 @@ impl EdgeService {
     /// Một vòng điều phối:
     /// 1. đồng bộ danh mục (kéo từ server, đẩy xuống máy chấm công);
     /// 2. so khớp cấu hình trạm với các trụ đang chạy (bật, dừng, nối lại);
-    /// 3. đẩy outbox lên cloud;
-    /// 4. chế độ inline: cho từng trụ chạy một bước (chế độ thread: các trụ tự chạy).
+    /// 3. dọn trụ đã ngừng (xóa người trên máy chấm công, rồi xóa cấu hình trụ);
+    /// 4. đẩy outbox lên cloud;
+    /// 5. chế độ inline: cho từng trụ chạy một bước (chế độ thread: các trụ tự chạy).
     ///
     /// Lỗi của từng phần chỉ được ghi log, không làm hỏng các phần khác.
     pub fn step(&mut self) {
@@ -135,6 +139,8 @@ impl EdgeService {
         if self.supervisor.take_sync_request() {
             self.sync.sync_now(&self.admin);
         }
+        self.retirer
+            .run(&self.admin, &self.supervisor.running_pumps());
         self.relay.run_once();
         if self.mode == ExecutionMode::Inline {
             self.supervisor.step_pumps();
@@ -152,6 +158,7 @@ impl EdgeService {
 
     /// Người vận hành yêu cầu đồng bộ ngay (cũng là cách gửi lại khi đồng bộ đã dừng sau quá nhiều lần lỗi).
     pub fn sync_now(&mut self) {
+        self.retirer.retry_now();
         self.sync.sync_now(&self.admin);
     }
 

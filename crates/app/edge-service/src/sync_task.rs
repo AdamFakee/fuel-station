@@ -15,6 +15,7 @@
 //!   đánh `dead` dòng nào (dòng vẫn `pending`), và không gọi lại máy đó trong [`AUTH_COOLDOWN`] hoặc cho tới khi cấu hình máy đổi
 //!   (mật khẩu mới) hay người vận hành bấm đồng bộ ngay. Gửi tiếp từng lệnh với mật khẩu sai sẽ làm máy khoá tài khoản.
 //! - Dòng lỗi quá `max_row_attempts` lần cũng thành `dead`.
+//! - Máy của trụ đã tắt thì không đẩy gì; việc xóa người trên máy đó do `retire_task` làm.
 //! - Người có khuôn mặt chưa có ảnh: chưa đẩy được, giữ `pending` (không gửi lệnh nào, không phải lỗi) và không chặn người khác.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -253,8 +254,21 @@ impl SyncRunner {
                 .push(row);
         }
 
+        // Máy của trụ đã tắt đang được dọn (`retire_task`): không đẩy người xuống nữa; các dòng vẫn `pending` để đẩy đủ nếu trụ bật lại.
+        let retiring: HashSet<TerminalId> = self
+            .ports
+            .repo
+            .station_config()?
+            .into_iter()
+            .filter(|setup| !setup.pump.enabled)
+            .filter_map(|setup| setup.terminal.map(|terminal| terminal.id))
+            .collect();
+
         let mut failures = 0;
         for (terminal, rows) in &by_terminal {
+            if retiring.contains(terminal) {
+                continue;
+            }
             // Máy vừa từ chối tài khoản: chưa gọi lại (tránh làm khoá tài khoản). Không tính là lỗi của chu kỳ, để các việc
             // khác (kéo danh mục, máy khác) vẫn chạy; dòng của máy này vẫn `pending`.
             if admin

@@ -3,7 +3,7 @@
 //! Server là nơi DUY NHẤT sửa, và đây là đường ghi **duy nhất** vào các bảng `party`, `credential`, `pump`, `sensor`, `terminal`:
 //! không có API nào khác sửa các bảng đó tại máy cục bộ (xem `docs/07-local-data.md` mục 2.3 và 2.4). Đọc để tra người là việc của `Directory`.
 
-use station_core::{CredentialId, PartyId, PortResult, TerminalId, TerminalPerson, TimeMs};
+use station_core::{CredentialId, PartyId, PortResult, PumpId, TerminalId, TerminalPerson, TimeMs};
 
 use crate::master_data_source::{
     Cursor, FaceSource, PullBatch, PumpRecord, SensorRecord, TerminalRecord,
@@ -138,6 +138,28 @@ pub trait PartyRepo: Send + Sync {
         failure: SyncFailure,
         at: TimeMs,
     ) -> PortResult<()>;
+
+    /// Chuẩn bị dọn một máy chấm công của trụ đã ngừng: đưa mọi dòng người của máy về `pending`, bỏ dấu vân tay đã đẩy, rồi trả về
+    /// những người hệ thống có thể đã đẩy xuống máy đó. Bỏ dấu vân tay TRƯỚC khi gửi lệnh xóa để trụ được bật lại giữa chừng thì mọi
+    /// người được đẩy lại đủ.
+    ///
+    /// # Errors
+    /// `PortError` khi không đọc, ghi được.
+    fn begin_terminal_cleanup(&self, terminal: &TerminalId) -> PortResult<Vec<PartyId>>;
+
+    /// Xóa cấu hình của một trụ ĐANG TẮT: trụ, cảm biến, máy chấm công và các dòng đồng bộ của máy. Lịch sử bơm giữ nguyên.
+    /// Trả `false` nếu trụ không còn hoặc đã được bật lại (không xóa gì).
+    ///
+    /// # Errors
+    /// `PortError` khi không ghi được.
+    fn remove_disabled_pump(&self, pump: PumpId) -> PortResult<bool>;
+
+    /// Đưa các dòng `dead` của MỘT máy về `pending`: gọi khi kết nối tới máy được nạp mới (máy vừa thêm, cấu hình máy đổi, hoặc
+    /// dịch vụ vừa khởi động), vì lỗi cũ có thể do cấu hình cũ. Trả số dòng đã đưa về.
+    ///
+    /// # Errors
+    /// `PortError` khi không ghi được.
+    fn requeue_dead_sync_for(&self, terminal: &TerminalId, at: TimeMs) -> PortResult<usize>;
 
     /// Người vận hành gửi lại: đưa mọi dòng `dead` về `pending`. Trả số dòng đã đưa về.
     ///

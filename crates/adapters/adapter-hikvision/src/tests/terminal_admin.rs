@@ -347,9 +347,9 @@ fn transport_failures_pass_through() {
     assert!(error.is_retryable());
 }
 
-/// máy lạ thì `NotFound`, không gửi gì
+/// máy chưa nạp thì `Unavailable` (thử lại được), không gửi gì
 #[test]
-fn an_unknown_terminal_is_not_found_and_nothing_is_sent() {
+fn an_unknown_terminal_is_unavailable_and_nothing_is_sent() {
     let http = Arc::new(FakeHttp::default());
 
     let error = admin_with(&http)
@@ -361,7 +361,7 @@ fn an_unknown_terminal_is_not_found_and_nothing_is_sent() {
         )
         .expect_err("không có máy");
 
-    assert_eq!(error.kind(), ErrorKind::NotFound);
+    assert_eq!(error.kind(), ErrorKind::Unavailable);
     assert!(http.calls().is_empty());
 }
 

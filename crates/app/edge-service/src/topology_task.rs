@@ -284,7 +284,9 @@ impl Supervisor {
         log::info!("topology: đã dừng trụ {}", id.0);
     }
 
-    /// Dựng lại đường quản trị khi danh sách máy chấm công đổi.
+    /// Dựng lại đường quản trị khi danh sách máy chấm công đổi. Sau đó đồng bộ ngay: người của máy vừa nạp đang chờ, vì lượt đẩy
+    /// trước đó chạy khi chưa có kết nối. Máy mới nạp (hoặc đổi cấu hình, hoặc dịch vụ vừa khởi động) thì các dòng `dead` của nó
+    /// được thử lại.
     fn refresh_admin(&mut self, setups: &[PumpSetup]) {
         let terminals: Vec<TerminalRecord> =
             setups.iter().filter_map(|s| s.terminal.clone()).collect();
@@ -294,7 +296,24 @@ impl Supervisor {
         match self.devices.terminal_admin(&terminals) {
             Ok(admin) => {
                 self.admin.set(admin);
+                let now = self.ports.clock.now();
+                for terminal in terminals
+                    .iter()
+                    .filter(|terminal| !self.admin_terminals.contains(terminal))
+                {
+                    match self.ports.repo.requeue_dead_sync_for(&terminal.id, now) {
+                        Ok(0) => {}
+                        Ok(count) => log::info!(
+                            "topology: nạp máy chấm công {}, thử lại {count} người đã lỗi trước đó",
+                            terminal.id.as_str()
+                        ),
+                        Err(error) => {
+                            log::error!("topology: không đưa được dòng lỗi về hàng chờ: {error}");
+                        }
+                    }
+                }
                 self.admin_terminals = terminals;
+                self.sync_requested = true;
             }
             Err(error) => {
                 log::error!("topology: không dựng được đường quản trị máy chấm công: {error}")

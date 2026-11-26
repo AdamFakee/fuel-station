@@ -83,6 +83,42 @@ impl PartyRepo for InMemoryRepo {
         Ok(Vec::new())
     }
 
+    fn begin_terminal_cleanup(
+        &self,
+        terminal: &station_core::TerminalId,
+    ) -> PortResult<Vec<PartyId>> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut parties = Vec::new();
+        for (key, state) in &mut inner.sync_state {
+            if key.terminal == *terminal {
+                *state = SyncState::Pending;
+                parties.push(key.party);
+            }
+        }
+        parties.sort_by_key(|party| party.0);
+        Ok(parties)
+    }
+
+    fn requeue_dead_sync_for(
+        &self,
+        terminal: &station_core::TerminalId,
+        _at: TimeMs,
+    ) -> PortResult<usize> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut requeued = 0;
+        for (key, state) in &mut inner.sync_state {
+            if key.terminal == *terminal && *state == SyncState::Dead {
+                *state = SyncState::Pending;
+                requeued += 1;
+            }
+        }
+        Ok(requeued)
+    }
+
+    fn remove_disabled_pump(&self, _pump: station_core::PumpId) -> PortResult<bool> {
+        Ok(false)
+    }
+
     fn pending_sync(&self, _now: TimeMs, limit: usize) -> PortResult<Vec<SyncRow>> {
         let inner = self.inner.lock().unwrap();
         Ok(inner

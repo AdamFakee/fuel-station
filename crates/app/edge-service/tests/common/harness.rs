@@ -34,7 +34,7 @@ use station_ports::master_data_source::{
     PullBatch, PumpRecord, SensorRecord, TerminalRecord,
 };
 use station_ports::pump_driver::PumpDriver;
-use station_ports::terminal_admin::TerminalAdmin;
+use station_ports::terminal_admin::{TerminalAdmin, TerminalCommand};
 use station_testkit::announcer::RecordingAnnouncer;
 use station_testkit::clock::ManualClock;
 use station_testkit::identity::{FakeIdentitySource, IdentityHandle};
@@ -372,8 +372,29 @@ impl DeviceFactory for FakeDevices {
         Ok(Arc::new(self.announcer.clone()))
     }
 
-    fn terminal_admin(&self, _terminals: &[TerminalRecord]) -> PortResult<Arc<dyn TerminalAdmin>> {
-        Ok(Arc::new(self.admin.clone()))
+    fn terminal_admin(&self, terminals: &[TerminalRecord]) -> PortResult<Arc<dyn TerminalAdmin>> {
+        Ok(Arc::new(LoadedTerminals {
+            known: terminals.iter().map(|t| t.id.clone()).collect(),
+            inner: self.admin.clone(),
+        }))
+    }
+}
+
+/// Như đường quản trị thật: chỉ gửi được tới các máy đã nạp lúc dựng; máy khác chưa có kết nối.
+struct LoadedTerminals {
+    known: std::collections::HashSet<TerminalId>,
+    inner: FakeTerminalAdmin,
+}
+
+impl TerminalAdmin for LoadedTerminals {
+    fn apply(&self, terminal: &TerminalId, command: &TerminalCommand) -> PortResult<()> {
+        if !self.known.contains(terminal) {
+            return Err(PortError::unavailable(format!(
+                "chưa có kết nối tới máy chấm công {}",
+                terminal.as_str()
+            )));
+        }
+        self.inner.apply(terminal, command)
     }
 }
 

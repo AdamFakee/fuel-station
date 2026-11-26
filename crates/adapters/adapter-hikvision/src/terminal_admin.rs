@@ -143,8 +143,10 @@ impl HikvisionTerminalAdmin {
 impl TerminalAdmin for HikvisionTerminalAdmin {
     fn apply(&self, terminal: &TerminalId, command: &TerminalCommand) -> PortResult<()> {
         let http = self.terminals.get(terminal).ok_or_else(|| {
-            PortError::not_found(format!(
-                "không có kết nối tới máy chấm công {}",
+            // Tạm thời: máy vừa kéo về mà đường quản trị chưa được dựng lại. Coi là lỗi hẳn thì mọi người của máy đó
+            // bị đánh `dead` và không được đẩy lại.
+            PortError::unavailable(format!(
+                "chưa có kết nối tới máy chấm công {}",
                 terminal.as_str()
             ))
         })?;

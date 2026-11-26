@@ -23,6 +23,7 @@
 //! | [`pump_task`] | `PumpWorker` và thread của một trụ. |
 //! | [`topology_task`] | `Supervisor`: so khớp cấu hình trạm với các trụ đang chạy. |
 //! | [`sync_task`] | `SyncRunner`: kéo danh mục từ server, đẩy xuống máy chấm công. |
+//! | [`retire_task`] | `PumpRetirer`: trụ đã ngừng thì dọn máy chấm công rồi xóa cấu hình ở trạm. |
 //! | [`outbox_relay`] | Đẩy outbox lên cloud. |
 //! | [`real_devices`] | `DeviceFactory` bằng cổng COM và ISAPI thật. |
 //! | [`config`], [`system_clock`] | Cấu hình tối thiểu, đồng hồ thật. |
@@ -35,6 +36,7 @@ pub mod outbox_relay;
 pub mod pump_controller;
 pub mod pump_task;
 pub mod real_devices;
+pub mod retire_task;
 pub mod sync_task;
 pub mod system_clock;
 pub mod topology_task;

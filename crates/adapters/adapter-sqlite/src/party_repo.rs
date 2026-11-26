@@ -386,6 +386,58 @@ impl PartyRepo for SqliteStore {
         Ok(())
     }
 
+    fn begin_terminal_cleanup(&self, terminal: &TerminalId) -> PortResult<Vec<PartyId>> {
+        let terminal = terminal.as_str();
+        let parties = self.with_connection(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            transaction.execute(
+                "UPDATE terminal_sync
+                 SET state = 'pending', pushed_fingerprint = NULL, pushed_version = 0,
+                     attempts = 0, next_attempt_at = 0, last_error = NULL
+                 WHERE terminal_id = ?1 AND kind = 'party'",
+                params![terminal],
+            )?;
+            let parties = transaction
+                .prepare(
+                    "SELECT ref_id FROM terminal_sync WHERE terminal_id = ?1 AND kind = 'party' ORDER BY ref_id",
+                )?
+                .query_map(params![terminal], |row| row.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            transaction.commit()?;
+            Ok(parties)
+        })?;
+        Ok(parties.into_iter().map(PartyId).collect())
+    }
+
+    fn remove_disabled_pump(&self, pump: PumpId) -> PortResult<bool> {
+        self.with_connection(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            let disabled: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pump WHERE id = ?1 AND enabled = 0)",
+                params![pump.0],
+                |row| row.get(0),
+            )?;
+            if disabled {
+                apply_removed(&transaction, &Removed::Pump(pump))?;
+            }
+            transaction.commit()?;
+            Ok(disabled)
+        })
+    }
+
+    fn requeue_dead_sync_for(&self, terminal: &TerminalId, at: TimeMs) -> PortResult<usize> {
+        let at = time_to_db(at)?;
+        let terminal = terminal.as_str();
+        self.with_connection(|connection| {
+            connection.execute(
+                "UPDATE terminal_sync
+                 SET state = 'pending', attempts = 0, next_attempt_at = 0, updated_at = ?1
+                 WHERE state = 'dead' AND terminal_id = ?2",
+                params![at, terminal],
+            )
+        })
+    }
+
     fn requeue_dead_sync(&self, at: TimeMs) -> PortResult<usize> {
         let at = time_to_db(at)?;
         self.with_connection(|connection| {
@@ -648,6 +700,22 @@ fn apply_terminal(
         params![terminal],
         |row| row.get(0),
     )?;
+    // Máy chấm công của một trụ đã tắt (đang chờ dọn) được lắp sang trụ này: trụ mới lấy địa chỉ đó và KHÔNG dọn máy nữa, nếu không
+    // lệnh dọn của trụ cũ sẽ xóa người của trụ mới. Trụ đang bật mà trùng địa chỉ thì vẫn bị ràng buộc UNIQUE chặn như trước.
+    let taken_over: Vec<String> = tx
+        .prepare(
+            "SELECT t.id FROM terminal t JOIN pump p ON p.id = t.pump_id
+             WHERE t.host = ?1 AND t.port = ?2 AND t.id <> ?3 AND t.pump_id <> ?4 AND p.enabled = 0
+               AND EXISTS (SELECT 1 FROM pump mine WHERE mine.id = ?4 AND mine.enabled = 1)",
+        )?
+        .query_map(
+            params![record.host, record.port, terminal, record.pump_id.0],
+            |row| row.get(0),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    for old in &taken_over {
+        remove_terminal(tx, old)?;
+    }
     tx.execute(
         "INSERT INTO terminal (id, pump_id, host, port, https, username, password, cloud_id, version, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
