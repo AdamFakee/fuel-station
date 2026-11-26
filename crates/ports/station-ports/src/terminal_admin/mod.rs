@@ -1,7 +1,7 @@
 //! `TerminalAdmin`: thêm, sửa, xóa người, thẻ, mặt trên máy chấm công (đường quản trị, khác với luồng sự kiện của `IdentitySource`).
 //!
 //! Mọi lệnh đều là **upsert hoặc xóa theo mã**: làm lại nhiều lần không hại, nên thử lại an toàn. Thứ tự đúng (thêm người trước rồi mới thêm
-//! thẻ và mặt; xóa ngược lại) do `sync-planner` quyết, adapter chỉ thực hiện từng lệnh.
+//! thẻ và mặt; xóa hết thẻ của người trước khi thêm lại thẻ) do `sync-planner` quyết (`person_steps`), adapter chỉ thực hiện từng lệnh.
 
 use station_core::{PortResult, TerminalId, TimeMs};
 
@@ -33,10 +33,15 @@ pub enum TerminalCommand {
         /// Số thẻ.
         card_no: String,
     },
-    /// Xóa một thẻ theo số thẻ.
+    /// Xóa một thẻ theo số thẻ (công cụ dev dùng khi gỡ thẻ tay; đồng bộ tự động dùng `DeleteAllCards`).
     DeleteCard {
         /// Số thẻ.
         card_no: String,
+    },
+    /// Xóa HẾT thẻ của một người (không xóa người). Máy trả thành công dù người không tồn tại hoặc không có thẻ.
+    DeleteAllCards {
+        /// Mã nhân viên.
+        employee_no: String,
     },
     /// Thêm hoặc cập nhật khuôn mặt của người.
     UpsertFace {

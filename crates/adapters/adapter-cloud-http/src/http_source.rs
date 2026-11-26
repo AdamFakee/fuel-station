@@ -244,10 +244,6 @@ fn map_change(
                     status,
                     valid_from: text(data, "valid_from").and_then(parse_rfc3339),
                     valid_to: text(data, "valid_to").and_then(parse_rfc3339),
-                    allowed_here: data
-                        .get("allowed_here")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
                 },
                 plate,
                 cloud_id,

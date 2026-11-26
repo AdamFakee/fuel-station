@@ -1,6 +1,6 @@
 //! Cấu hình cục bộ tối thiểu.
 
-use edge_service::config::{default_conf_path, resolve_conf_path, ConfigError, EdgeConfig};
+use edge_service::config::{ConfigError, EdgeConfig, default_conf_path, resolve_conf_path};
 use std::path::PathBuf;
 
 const MINIMAL: &str = "
@@ -118,31 +118,57 @@ fn the_catalog_file_is_optional() {
 fn conf_path_priority_is_arg_then_env_then_local_then_machine_default() {
     let arg = Some("x.conf".to_string());
     let env = Some("y.conf".to_string());
-    assert_eq!(resolve_conf_path(arg, env.clone(), true, None), PathBuf::from("x.conf"));
-    assert_eq!(resolve_conf_path(None, env, true, None), PathBuf::from("y.conf"));
-    assert_eq!(resolve_conf_path(None, None, true, None), PathBuf::from("edge.conf"));
-    assert_eq!(resolve_conf_path(None, None, false, None), default_conf_path(None));
+    assert_eq!(
+        resolve_conf_path(arg, env.clone(), true, None),
+        PathBuf::from("x.conf")
+    );
+    assert_eq!(
+        resolve_conf_path(None, env, true, None),
+        PathBuf::from("y.conf")
+    );
+    assert_eq!(
+        resolve_conf_path(None, None, true, None),
+        PathBuf::from("edge.conf")
+    );
+    assert_eq!(
+        resolve_conf_path(None, None, false, None),
+        default_conf_path(None)
+    );
     // chuỗi rỗng coi như không có
-    assert_eq!(resolve_conf_path(Some(String::new()), Some(String::new()), false, None), default_conf_path(None));
+    assert_eq!(
+        resolve_conf_path(Some(String::new()), Some(String::new()), false, None),
+        default_conf_path(None)
+    );
 }
 
 /// đường dẫn mặc định theo hệ điều hành
 #[test]
 fn default_conf_path_is_fixed_per_platform() {
     if cfg!(windows) {
-        assert_eq!(default_conf_path(Some(r"D:\Data")), PathBuf::from(r"D:\Data\FuelStation\edge.conf"));
-        assert_eq!(default_conf_path(None), PathBuf::from(r"C:\ProgramData\FuelStation\edge.conf"));
+        assert_eq!(
+            default_conf_path(Some(r"D:\Data")),
+            PathBuf::from(r"D:\Data\FuelStation\edge.conf")
+        );
+        assert_eq!(
+            default_conf_path(None),
+            PathBuf::from(r"C:\ProgramData\FuelStation\edge.conf")
+        );
     } else {
-        assert_eq!(default_conf_path(None), PathBuf::from("/etc/fuel-station/edge.conf"));
+        assert_eq!(
+            default_conf_path(None),
+            PathBuf::from("/etc/fuel-station/edge.conf")
+        );
     }
 }
 
 /// tệp đã cài từ bản cũ vẫn có dòng `station_id`: chấp nhận và bỏ qua, không báo khóa lạ
 #[test]
 fn still_accepts_the_retired_station_id_key() {
-    let text = format!("{MINIMAL}
+    let text = format!(
+        "{MINIMAL}
 station_id = TRAM-01
-");
+"
+    );
 
     let config = EdgeConfig::parse(&text).expect("khóa cũ vẫn hợp lệ");
 

@@ -91,7 +91,6 @@ export interface ServerConfig {
     code: string;
     plate: string;
     status: string;
-    allowed_here: boolean;
     credentials: ServerCredential[];
   }[];
   counts: { pumps: number; sensors: number; terminals: number; drivers: number; vehicles: number; credentials: number };
@@ -200,11 +199,14 @@ export interface SyncOverview {
 export interface TerminalSyncRow {
   terminal_id: string;
   pump_id: number;
-  kind: 'party' | 'credential';
+  /** Đơn vị đồng bộ là người; thẻ và khuôn mặt không còn dòng riêng. */
+  kind: 'party';
   ref_id: number;
   state: 'pending' | 'synced' | 'failed' | 'dead';
   desired_version: number;
   pushed_version: number;
+  /** Dấu vân tay của trạng thái đã đẩy thành công; `null` là máy chưa nhận đủ hoặc cần đẩy lại. */
+  pushed_fingerprint: string | null;
   attempts: number;
   last_error: string | null;
   updated_at: number;

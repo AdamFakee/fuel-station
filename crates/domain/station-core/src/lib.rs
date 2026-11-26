@@ -8,6 +8,7 @@
 //! - Đơn vị: `Ml` (mililít), `TimeMs` (mốc thời gian), `DurationMs` (khoảng thời gian).
 //! - Định danh: `PumpId` (trụ), `SensorSerial` (serial cảm biến/bộ số), `TerminalId`, `PartyId`, `CredentialId`, `SessionId`.
 //! - Đối tượng và xác thực: `PartyKind`, `Method`, `PartyStatus`, `CredentialStatus`, `Person`, `Resolved` (kết quả tra cứu), `IdentifiedParty`, `RejectReason`.
+//! - Đồng bộ xuống máy chấm công: `TerminalPerson`, `TerminalFace` (trạng thái mong muốn của một người trên máy).
 //!
 //! # Không làm
 //! - Có logic nghiệp vụ hay máy trạng thái.
@@ -27,6 +28,7 @@ mod error;
 mod ids;
 mod party;
 mod secret;
+mod terminal_person;
 mod units;
 
 pub use error::{ErrorKind, PortError, PortResult};
@@ -36,6 +38,7 @@ pub use party::{
     RejectReason, Resolved,
 };
 pub use secret::Secret;
+pub use terminal_person::{TerminalFace, TerminalPerson};
 pub use units::{DurationMs, Ml, TimeMs};
 
 #[cfg(test)]

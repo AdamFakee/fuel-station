@@ -15,6 +15,9 @@ pub enum ErrorKind {
     Unavailable,
     /// Đích từ chối yêu cầu (lệnh sai, status khác 0). Thử lại y nguyên vẫn bị từ chối.
     Rejected,
+    /// Đích từ chối tài khoản (sai hoặc bị khoá mật khẩu, HTTP 401 hoặc 403). Thử lại y nguyên vẫn vô ích và có thể làm
+    /// khoá tài khoản trên thiết bị, nên người gọi phải dừng hẳn với đích đó thay vì thử từng bản ghi.
+    Unauthorized,
     /// Dữ liệu nhận về sai định dạng (CRC sai, JSON hỏng).
     InvalidData,
     /// Không tìm thấy thứ được yêu cầu.
@@ -91,6 +94,11 @@ impl PortError {
     /// Lỗi đích từ chối.
     pub fn rejected(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Rejected, message)
+    }
+
+    /// Lỗi đích từ chối tài khoản.
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Unauthorized, message)
     }
 
     /// Lỗi dữ liệu sai định dạng.

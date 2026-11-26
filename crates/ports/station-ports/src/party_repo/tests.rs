@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use station_core::{ErrorKind, PartyKind, PartyStatus, Person, PortError};
+use station_core::{ErrorKind, PartyKind, PartyStatus, Person, PortError, TerminalPerson};
 
 use super::*;
 use crate::master_data_source::{Change, PartyRecord};
@@ -57,7 +57,7 @@ impl PartyRepo for InMemoryRepo {
                     for terminal in &self.terminals {
                         let key = SyncKey {
                             terminal: terminal.clone(),
-                            record: SyncRecord::Person(record.person.id),
+                            party: record.person.id,
                         };
                         inner.sync_state.insert(key, SyncState::Pending);
                     }
@@ -92,19 +92,37 @@ impl PartyRepo for InMemoryRepo {
             .take(limit)
             .map(|(key, _)| SyncRow {
                 key: key.clone(),
-                action: SyncAction::Upsert,
-                desired_version: 1,
-                pushed_version: None,
+                generation: 1,
+                pushed_fingerprint: None,
                 attempts: 0,
             })
             .collect())
     }
 
-    fn command_for(&self, _row: &SyncRow) -> PortResult<Option<TerminalCommand>> {
+    fn person_state(&self, party: PartyId) -> PortResult<TerminalPerson> {
+        Err(PortError::not_found(format!("không có người {}", party.0)))
+    }
+
+    fn face_source(&self, _credential: CredentialId) -> PortResult<Option<FaceSource>> {
         Ok(None)
     }
 
-    fn mark_synced(&self, key: &SyncKey, _version: u64, _at: TimeMs) -> PortResult<()> {
+    fn forget_pushed(&self, key: &SyncKey) -> PortResult<()> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .sync_state
+            .get(key)
+            .map(|_| ())
+            .ok_or_else(|| PortError::not_found("không có dòng đồng bộ"))
+    }
+
+    fn mark_synced(
+        &self,
+        key: &SyncKey,
+        _fingerprint: &str,
+        _generation: u64,
+        _at: TimeMs,
+    ) -> PortResult<()> {
         let mut inner = self.inner.lock().unwrap();
         let state = inner
             .sync_state
@@ -160,7 +178,6 @@ fn party(id: i64, version: u64) -> Change {
             status: PartyStatus::Active,
             valid_from: None,
             valid_to: None,
-            allowed_here: true,
         },
         plate: None,
         cloud_id: format!("c{id}"),
@@ -186,7 +203,7 @@ fn repo_with_terminals(names: &[&str]) -> InMemoryRepo {
 fn person_key(terminal: &str, id: i64) -> SyncKey {
     SyncKey {
         terminal: TerminalId::new(terminal),
-        record: SyncRecord::Person(PartyId(id)),
+        party: PartyId(id),
     }
 }
 
@@ -226,7 +243,7 @@ fn applying_stale_versions_is_skipped_and_causes_no_resync() {
     let repo = repo_with_terminals(&["T1"]);
     repo.apply(&batch(vec![party(1, 2)], "c1"), TimeMs(1_000))
         .expect("không lỗi");
-    repo.mark_synced(&person_key("T1", 1), 2, TimeMs(1_100))
+    repo.mark_synced(&person_key("T1", 1), "fp", 2, TimeMs(1_100))
         .expect("không lỗi");
 
     let report = repo
@@ -249,7 +266,7 @@ fn a_newer_version_puts_a_synced_row_back_to_pending() {
     let repo = repo_with_terminals(&["T1"]);
     repo.apply(&batch(vec![party(1, 1)], "c1"), TimeMs(1_000))
         .expect("không lỗi");
-    repo.mark_synced(&person_key("T1", 1), 1, TimeMs(1_100))
+    repo.mark_synced(&person_key("T1", 1), "fp", 1, TimeMs(1_100))
         .expect("không lỗi");
 
     repo.apply(&batch(vec![party(1, 2)], "c2"), TimeMs(2_000))
@@ -294,14 +311,14 @@ fn invalid_sync_transitions_are_conflicts_and_unknown_rows_are_not_found() {
     let repo = repo_with_terminals(&["T1"]);
     repo.apply(&batch(vec![party(1, 1)], "c1"), TimeMs(1_000))
         .expect("không lỗi");
-    repo.mark_synced(&person_key("T1", 1), 1, TimeMs(1_100))
+    repo.mark_synced(&person_key("T1", 1), "fp", 1, TimeMs(1_100))
         .expect("không lỗi");
 
     let conflict = repo
         .mark_sync_failed(&person_key("T1", 1), "x", SyncFailure::Dead, TimeMs(1_200))
         .expect_err("synced -> dead bị cấm");
     let missing = repo
-        .mark_synced(&person_key("T9", 9), 1, TimeMs(1_200))
+        .mark_synced(&person_key("T9", 9), "fp", 1, TimeMs(1_200))
         .expect_err("không có dòng");
 
     assert_eq!(conflict.kind(), ErrorKind::Conflict);

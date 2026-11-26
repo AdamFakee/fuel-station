@@ -5,274 +5,505 @@
 //! - Không `sleep`, không đồng hồ thật: thời gian là tham số.
 //! - Trong module test được dùng `use super::*;`, `unwrap()` và `expect()`.
 
+use station_core::TerminalFace;
+
 use super::*;
 
-fn person(id: i64) -> Record {
-    Record::Person(PartyId(id))
-}
-
-fn card(id: i64) -> Record {
-    Record::Card(CredentialId(id))
-}
-
-fn face(id: i64) -> Record {
-    Record::Face(CredentialId(id))
-}
-
-fn upsert(record: Record, version: u64) -> CatalogItem {
-    CatalogItem {
-        record,
-        action: Action::Upsert,
-        desired_version: version,
+/// Người hoạt động có hai thẻ và một mặt.
+fn active_person() -> TerminalPerson {
+    TerminalPerson {
+        id: PartyId(1001),
+        code: "DRV0001".to_string(),
+        name: "Tuấn".to_string(),
+        status: PartyStatus::Active,
+        valid_from: None,
+        valid_to: None,
+        cards: vec!["CARD-B".to_string(), "CARD-A".to_string()],
+        face: Some(TerminalFace {
+            credential: CredentialId(30_001),
+            version: 1,
+            image_version: Some(1),
+        }),
     }
 }
 
-fn delete(record: Record, version: u64) -> CatalogItem {
-    CatalogItem {
-        record,
-        action: Action::Delete,
-        desired_version: version,
+fn with_status(status: PartyStatus) -> TerminalPerson {
+    TerminalPerson {
+        status,
+        ..active_person()
     }
 }
 
-fn terminal(name: &str, pushed: &[(Record, u64)]) -> TerminalProgress {
+fn desired(party: i64, fingerprint: &str) -> DesiredPerson {
+    DesiredPerson {
+        party: PartyId(party),
+        fingerprint: fingerprint.to_string(),
+    }
+}
+
+fn terminal(name: &str, pushed: &[(i64, &str)]) -> TerminalProgress {
     TerminalProgress {
         terminal: TerminalId::new(name),
         pushed: pushed
             .iter()
-            .map(|&(record, version)| PushedRecord { record, version })
+            .map(|&(party, fingerprint)| PushedPerson {
+                party: PartyId(party),
+                fingerprint: fingerprint.to_string(),
+            })
             .collect(),
     }
 }
 
-/// Máy mới, chưa có gì.
-fn empty_terminal(name: &str) -> TerminalProgress {
-    terminal(name, &[])
-}
+// ---- chuỗi bước cho một người --------------------------------------------------------------------
 
-/// Các (hành động, bản ghi) của kế hoạch, bỏ phần máy và phiên bản để dễ so sánh thứ tự.
-fn steps(ops: &[TerminalOp]) -> Vec<(Action, Record)> {
-    ops.iter().map(|op| (op.action, op.record)).collect()
-}
-
-/// thứ tự thêm
+/// người hoạt động: đặt lại toàn bộ trạng thái theo đúng thứ tự: người, xóa hết thẻ, thêm từng thẻ, rồi mặt
 #[test]
-fn adds_person_before_card_before_face() {
-    // Given: danh mục liệt kê mặt trước, thẻ, rồi người (cố ý ngược)
-    let catalog = [upsert(face(3), 1), upsert(card(2), 1), upsert(person(1), 1)];
+fn an_active_person_is_reset_in_a_fixed_order_person_cards_face() {
+    let steps = person_steps(&active_person());
 
-    // When
-    let ops = plan(&catalog, &[empty_terminal("T1")]);
-
-    // Then
+    let employee_no = "DRV0001".to_string();
     assert_eq!(
-        steps(&ops),
+        steps,
         vec![
-            (Action::Upsert, person(1)),
-            (Action::Upsert, card(2)),
-            (Action::Upsert, face(3)),
+            PersonStep::UpsertPerson {
+                employee_no: employee_no.clone(),
+                name: "Tuấn".to_string(),
+                valid_from: None,
+                valid_to: None,
+            },
+            PersonStep::DeleteAllCards {
+                employee_no: employee_no.clone()
+            },
+            PersonStep::UpsertCard {
+                employee_no: employee_no.clone(),
+                card_no: "CARD-A".to_string()
+            },
+            PersonStep::UpsertCard {
+                employee_no: employee_no.clone(),
+                card_no: "CARD-B".to_string()
+            },
+            PersonStep::UpsertFace {
+                employee_no,
+                credential: CredentialId(30_001)
+            },
         ]
     );
 }
 
-/// thứ tự xóa ngược lại
+/// người bị cấm hoặc ngưng: chỉ xóa người (máy xóa kèm thẻ và mặt)
 #[test]
-fn deletes_card_and_face_before_person() {
-    // Given: máy đang có người, thẻ, mặt; danh mục liệt kê người trước (cố ý ngược)
-    let catalog = [delete(person(1), 2), delete(card(2), 2), delete(face(3), 2)];
-    let progress = terminal("T1", &[(person(1), 1), (card(2), 1), (face(3), 1)]);
-
-    // When
-    let ops = plan(&catalog, &[progress]);
-
-    // Then
-    assert_eq!(
-        steps(&ops),
-        vec![
-            (Action::Delete, face(3)),
-            (Action::Delete, card(2)),
-            (Action::Delete, person(1)),
-        ]
-    );
-}
-
-/// thêm trước, xóa sau, trong cùng một kế hoạch
-#[test]
-fn upserts_run_before_deletes_in_the_same_plan() {
-    let catalog = [delete(card(9), 2), upsert(person(1), 1)];
-    let progress = terminal("T1", &[(card(9), 1)]);
-
-    let ops = plan(&catalog, &[progress]);
-
-    assert_eq!(
-        steps(&ops),
-        vec![(Action::Upsert, person(1)), (Action::Delete, card(9))]
-    );
-}
-
-/// đã đẩy đủ version thì bỏ qua
-#[test]
-fn skips_items_already_pushed_at_desired_version() {
-    // Given: người đã đẩy đúng phiên bản 3; thẻ đã đẩy bản 1 nhưng cần bản 2
-    let catalog = [upsert(person(1), 3), upsert(card(2), 2)];
-    let progress = terminal("T1", &[(person(1), 3), (card(2), 1)]);
-
-    // When
-    let ops = plan(&catalog, &[progress]);
-
-    // Then: chỉ thẻ cần đẩy lại, kèm phiên bản mới
-    assert_eq!(
-        ops,
-        vec![TerminalOp {
-            terminal: TerminalId::new("T1"),
-            action: Action::Upsert,
-            record: card(2),
-            version: 2,
-        }]
-    );
-}
-
-/// máy có bản mới hơn (hoặc bằng) danh mục thì không đẩy lùi
-#[test]
-fn never_pushes_an_older_version_over_a_newer_one() {
-    let catalog = [upsert(person(1), 2)];
-    let progress = terminal("T1", &[(person(1), 5)]);
-
-    assert!(plan(&catalog, &[progress]).is_empty());
-}
-
-/// thu hồi thẻ chỉ sinh lệnh xóa thẻ, không xóa người
-#[test]
-fn revoked_card_yields_only_delete_card() {
-    // Given: người vẫn y nguyên (đã đẩy đủ), thẻ vừa bị thu hồi ở phiên bản 2
-    let catalog = [upsert(person(1), 1), delete(card(2), 2)];
-    let progress = terminal("T1", &[(person(1), 1), (card(2), 1)]);
-
-    // When
-    let ops = plan(&catalog, &[progress]);
-
-    // Then
-    assert_eq!(steps(&ops), vec![(Action::Delete, card(2))]);
-}
-
-/// xóa xong rồi (phiên bản bằng) thì không xóa lại; chưa từng có trên máy thì khỏi xóa
-#[test]
-fn does_not_delete_what_is_already_gone_or_never_pushed() {
-    let catalog = [delete(card(2), 2), delete(card(3), 2)];
-    // card(2) đã xóa xong (đẩy phiên bản 2); card(3) máy chưa từng có.
-    let progress = terminal("T1", &[(card(2), 2)]);
-
-    assert!(plan(&catalog, &[progress]).is_empty());
-}
-
-/// cùng đầu vào cho cùng kế hoạch (idempotent)
-#[test]
-fn same_input_gives_same_plan() {
-    let catalog = [
-        upsert(face(3), 1),
-        upsert(person(1), 4),
-        delete(card(2), 2),
-        upsert(card(5), 1),
-    ];
-    let terminals = [
-        terminal("T1", &[(card(2), 1)]),
-        terminal("T2", &[(person(1), 1)]),
-    ];
-
-    assert_eq!(plan(&catalog, &terminals), plan(&catalog, &terminals));
-}
-
-/// đẩy xong thì chạy lại không còn việc
-#[test]
-fn replanning_after_everything_is_pushed_gives_nothing() {
-    let catalog = [upsert(person(1), 4), upsert(card(2), 1)];
-    let progress = terminal("T1", &[(person(1), 4), (card(2), 1)]);
-
-    assert!(plan(&catalog, &[progress]).is_empty());
-}
-
-/// tài xế và xe không gắn trụ: mỗi bản ghi được đẩy xuống đủ mọi máy chấm công
-#[test]
-fn every_party_is_planned_for_every_terminal() {
-    // Given: một tài xế, một xe; ba máy chấm công đều chưa có gì
-    let catalog = [upsert(person(1), 1), upsert(person(2), 1)];
-    let terminals = [
-        empty_terminal("T1"),
-        empty_terminal("T2"),
-        empty_terminal("T3"),
-    ];
-
-    // When
-    let ops = plan(&catalog, &terminals);
-
-    // Then: 2 bản ghi x 3 máy = 6 lệnh, mỗi máy nhận cả hai
-    assert_eq!(ops.len(), 6);
-    for name in ["T1", "T2", "T3"] {
-        let records: Vec<Record> = ops
-            .iter()
-            .filter(|op| op.terminal.as_str() == name)
-            .map(|op| op.record)
-            .collect();
-        assert_eq!(records, vec![person(1), person(2)], "máy {name}");
+fn a_blocked_or_inactive_person_is_only_deleted() {
+    for status in [PartyStatus::Blocked, PartyStatus::Inactive] {
+        assert_eq!(
+            person_steps(&with_status(status)),
+            vec![PersonStep::DeletePerson {
+                employee_no: "DRV0001".to_string()
+            }],
+            "{status:?}"
+        );
     }
 }
 
-/// máy chấm công mới thì đẩy TOÀN BỘ danh mục, không chỉ thay đổi mới
+/// không có mặt đang hoạt động: xóa mặt (gỡ ảnh trên admin); có mặt thì chỉ thêm, không bao giờ xóa
 #[test]
-fn new_terminal_gets_full_catalog() {
-    // Given: danh mục cũ, hai máy cũ đã đẩy đủ; máy T3 vừa thêm
-    let catalog = [
-        upsert(person(1), 1),
-        upsert(person(2), 1),
-        upsert(card(3), 1),
-    ];
-    let fully_pushed = [(person(1), 1), (person(2), 1), (card(3), 1)];
-    let terminals = [
-        terminal("T1", &fully_pushed),
-        terminal("T2", &fully_pushed),
-        empty_terminal("T3"),
-    ];
+fn a_person_without_a_face_gets_delete_face_and_with_one_never_does() {
+    let without = TerminalPerson {
+        face: None,
+        ..active_person()
+    };
 
-    // When
-    let ops = plan(&catalog, &terminals);
+    let delete_faces = |p: &TerminalPerson| {
+        person_steps(p)
+            .iter()
+            .filter(|s| matches!(s, PersonStep::DeleteFace { .. }))
+            .count()
+    };
 
-    // Then: máy cũ không có việc; máy mới nhận cả 3 theo đúng thứ tự
-    assert!(ops.iter().all(|op| op.terminal.as_str() == "T3"));
-    assert_eq!(
-        steps(&ops),
-        vec![
-            (Action::Upsert, person(1)),
-            (Action::Upsert, person(2)),
-            (Action::Upsert, card(3)),
-        ]
+    assert_eq!(delete_faces(&without), 1);
+    assert_eq!(delete_faces(&active_person()), 0, "đổi ảnh không xóa mặt");
+}
+
+/// không có thẻ nào: vẫn xóa hết thẻ cũ (thẻ vừa thu hồi phải biến mất khỏi máy), và không thêm thẻ
+#[test]
+fn a_person_without_cards_still_clears_the_cards_on_the_terminal() {
+    let person = TerminalPerson {
+        cards: Vec::new(),
+        ..active_person()
+    };
+
+    let steps = person_steps(&person);
+
+    assert!(steps.contains(&PersonStep::DeleteAllCards {
+        employee_no: "DRV0001".to_string()
+    }));
+    assert!(
+        !steps
+            .iter()
+            .any(|s| matches!(s, PersonStep::UpsertCard { .. }))
     );
 }
 
-/// nhiều máy: kế hoạch từng máy đi liền nhau, đúng thứ tự trong mỗi máy
+/// luật ở gốc của lỗi thu hồi rồi cấp lại cùng số thẻ: không có lệnh xóa nào đứng SAU lệnh thêm
 #[test]
-fn plans_each_terminal_in_order_one_after_another() {
-    let catalog = [upsert(card(2), 1), upsert(person(1), 1)];
+fn no_delete_step_ever_comes_after_an_upsert_step_that_could_share_its_key() {
+    for person in [
+        active_person(),
+        TerminalPerson {
+            face: None,
+            ..active_person()
+        },
+        TerminalPerson {
+            cards: Vec::new(),
+            ..active_person()
+        },
+    ] {
+        let steps = person_steps(&person);
 
-    let ops = plan(&catalog, &[empty_terminal("T1"), empty_terminal("T2")]);
+        // Xóa thẻ (DeleteAllCards) phải đứng trước mọi UpsertCard.
+        let clear = steps
+            .iter()
+            .position(|s| matches!(s, PersonStep::DeleteAllCards { .. }))
+            .expect("có bước xóa hết thẻ");
+        let first_card = steps
+            .iter()
+            .position(|s| matches!(s, PersonStep::UpsertCard { .. }));
+        if let Some(first_card) = first_card {
+            assert!(clear < first_card, "{steps:?}");
+        }
+        // Mặt chỉ có đúng một bước (thêm hoặc xóa), và nó là bước cuối.
+        let faces = steps
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    PersonStep::UpsertFace { .. } | PersonStep::DeleteFace { .. }
+                )
+            })
+            .count();
+        assert_eq!(faces, 1, "{steps:?}");
+        assert!(matches!(
+            steps.last(),
+            Some(PersonStep::UpsertFace { .. } | PersonStep::DeleteFace { .. })
+        ));
+    }
+}
 
-    let labels: Vec<(&str, Record)> = ops
+/// hiệu lực đi theo hồ sơ người
+#[test]
+fn validity_is_carried_in_the_person_step() {
+    let person = TerminalPerson {
+        valid_from: Some(TimeMs(1_000)),
+        valid_to: Some(TimeMs(9_000)),
+        ..active_person()
+    };
+
+    assert_eq!(
+        person_steps(&person).first(),
+        Some(&PersonStep::UpsertPerson {
+            employee_no: "DRV0001".to_string(),
+            name: "Tuấn".to_string(),
+            valid_from: Some(TimeMs(1_000)),
+            valid_to: Some(TimeMs(9_000)),
+        })
+    );
+}
+
+/// số thẻ trùng chỉ thêm một lần
+#[test]
+fn duplicate_card_numbers_are_added_once() {
+    let person = TerminalPerson {
+        cards: vec!["X".to_string(), "X".to_string()],
+        ..active_person()
+    };
+
+    let adds = person_steps(&person)
         .iter()
-        .map(|op| (op.terminal.as_str(), op.record))
+        .filter(|s| matches!(s, PersonStep::UpsertCard { .. }))
+        .count();
+
+    assert_eq!(adds, 1);
+}
+
+// ---- dấu vân tay ----------------------------------------------------------------------------------
+
+/// cùng trạng thái thì cùng dấu vân tay, và dấu vân tay ổn định giữa các lần chạy (giá trị cố định, không phụ thuộc phiên bản Rust)
+#[test]
+fn the_fingerprint_is_stable_and_has_sixteen_hex_digits() {
+    let first = person_fingerprint(&active_person());
+
+    assert_eq!(first, person_fingerprint(&active_person()));
+    assert_eq!(first.len(), 16);
+    assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+    // Giá trị cố định: đổi nó nghĩa là đổi cách chuẩn hóa và mọi người sẽ bị đẩy lại (xem CANONICAL_VERSION).
+    assert_eq!(
+        fnv1a_64(b"a"),
+        0xaf63_dc4c_8601_ec8c,
+        "vector thử của FNV-1a"
+    );
+}
+
+/// thứ tự thẻ không đổi dấu vân tay
+#[test]
+fn the_card_order_does_not_change_the_fingerprint() {
+    let reversed = TerminalPerson {
+        cards: vec!["CARD-A".to_string(), "CARD-B".to_string()],
+        ..active_person()
+    };
+
+    assert_eq!(
+        person_fingerprint(&active_person()),
+        person_fingerprint(&reversed)
+    );
+}
+
+/// mỗi thứ máy cần biết mà đổi thì dấu vân tay đổi
+#[test]
+fn every_field_the_terminal_cares_about_changes_the_fingerprint() {
+    let base = person_fingerprint(&active_person());
+    let changes: Vec<(&str, TerminalPerson)> = vec![
+        (
+            "tên",
+            TerminalPerson {
+                name: "Khác".to_string(),
+                ..active_person()
+            },
+        ),
+        (
+            "mã nhân viên",
+            TerminalPerson {
+                code: "DRV9".to_string(),
+                ..active_person()
+            },
+        ),
+        (
+            "hiệu lực từ",
+            TerminalPerson {
+                valid_from: Some(TimeMs(1)),
+                ..active_person()
+            },
+        ),
+        (
+            "hiệu lực đến",
+            TerminalPerson {
+                valid_to: Some(TimeMs(1)),
+                ..active_person()
+            },
+        ),
+        (
+            "thêm thẻ",
+            TerminalPerson {
+                cards: vec!["CARD-A".into(), "CARD-B".into(), "CARD-C".into()],
+                ..active_person()
+            },
+        ),
+        (
+            "bớt thẻ",
+            TerminalPerson {
+                cards: vec!["CARD-A".into()],
+                ..active_person()
+            },
+        ),
+        (
+            "đổi số thẻ",
+            TerminalPerson {
+                cards: vec!["CARD-A".into(), "CARD-Z".into()],
+                ..active_person()
+            },
+        ),
+        (
+            "gỡ mặt",
+            TerminalPerson {
+                face: None,
+                ..active_person()
+            },
+        ),
+        (
+            "mặt mới",
+            TerminalPerson {
+                face: Some(TerminalFace {
+                    credential: CredentialId(30_002),
+                    version: 1,
+                    image_version: Some(1),
+                }),
+                ..active_person()
+            },
+        ),
+        (
+            "ảnh mới cho cùng mặt",
+            TerminalPerson {
+                face: Some(TerminalFace {
+                    credential: CredentialId(30_001),
+                    version: 1,
+                    image_version: Some(2),
+                }),
+                ..active_person()
+            },
+        ),
+        (
+            "mặt đổi phiên bản",
+            TerminalPerson {
+                face: Some(TerminalFace {
+                    credential: CredentialId(30_001),
+                    version: 2,
+                    image_version: Some(1),
+                }),
+                ..active_person()
+            },
+        ),
+        ("bị cấm", with_status(PartyStatus::Blocked)),
+        ("ngưng", with_status(PartyStatus::Inactive)),
+    ];
+
+    for (what, person) in changes {
+        assert_ne!(
+            person_fingerprint(&person),
+            base,
+            "đổi {what} phải đổi dấu vân tay"
+        );
+    }
+}
+
+/// bỏ cấm: dấu vân tay quay về trạng thái hoạt động khác với lúc bị cấm, nên người được đẩy lại đầy đủ
+#[test]
+fn blocking_then_unblocking_gives_back_the_active_fingerprint() {
+    let blocked = person_fingerprint(&with_status(PartyStatus::Blocked));
+    let active = person_fingerprint(&active_person());
+
+    assert_ne!(blocked, active);
+    assert_eq!(
+        active,
+        person_fingerprint(&with_status(PartyStatus::Active))
+    );
+}
+
+/// người không hoạt động: tên, thẻ, mặt không còn quan trọng (chỉ xóa khỏi máy), nên đổi chúng không đổi dấu vân tay
+#[test]
+fn only_status_and_code_matter_for_a_person_who_is_not_active() {
+    let blocked = with_status(PartyStatus::Blocked);
+    let blocked_other_details = TerminalPerson {
+        name: "Tên khác".to_string(),
+        cards: Vec::new(),
+        face: None,
+        ..blocked.clone()
+    };
+
+    assert_eq!(
+        person_fingerprint(&blocked),
+        person_fingerprint(&blocked_other_details)
+    );
+}
+
+/// các trường không dính vào nhau: ("ab", "c") khác ("a", "bc")
+#[test]
+fn fields_cannot_be_confused_by_moving_characters_between_them() {
+    let one = TerminalPerson {
+        code: "ab".to_string(),
+        name: "c".to_string(),
+        ..active_person()
+    };
+    let two = TerminalPerson {
+        code: "a".to_string(),
+        name: "bc".to_string(),
+        ..active_person()
+    };
+
+    assert_ne!(person_fingerprint(&one), person_fingerprint(&two));
+}
+
+// ---- người nào cần đẩy cho máy nào ----------------------------------------------------------------------
+
+/// máy mới chưa có gì nhận TOÀN BỘ người
+#[test]
+fn a_new_terminal_gets_every_person() {
+    let pushes = plan(&[desired(1, "a"), desired(2, "b")], &[terminal("T1", &[])]);
+
+    let parties: Vec<i64> = pushes.iter().map(|p| p.party.0).collect();
+    assert_eq!(parties, vec![1, 2]);
+    assert!(pushes.iter().all(|p| p.terminal == TerminalId::new("T1")));
+}
+
+/// dấu vân tay đã đẩy bằng dấu vân tay mong muốn thì bỏ qua; khác thì đẩy
+#[test]
+fn a_person_is_pushed_only_when_the_fingerprint_differs() {
+    let pushes = plan(
+        &[desired(1, "a"), desired(2, "b"), desired(3, "c")],
+        &[terminal("T1", &[(1, "a"), (2, "OLD")])],
+    );
+
+    let parties: Vec<i64> = pushes.iter().map(|p| p.party.0).collect();
+    assert_eq!(parties, vec![2, 3], "1 đã đủ; 2 đổi; 3 chưa có");
+    assert_eq!(pushes.first().map(|p| p.fingerprint.as_str()), Some("b"));
+}
+
+/// đẩy xong rồi lập kế hoạch lại thì rỗng
+#[test]
+fn replanning_after_everything_is_pushed_gives_nothing() {
+    let people = [desired(1, "a"), desired(2, "b")];
+
+    let pushes = plan(&people, &[terminal("T1", &[(1, "a"), (2, "b")])]);
+
+    assert!(pushes.is_empty());
+}
+
+/// mỗi máy được xét riêng: máy này đủ, máy kia thiếu thì chỉ máy kia nhận
+#[test]
+fn each_terminal_is_judged_on_its_own_progress() {
+    let pushes = plan(
+        &[desired(1, "a")],
+        &[terminal("T1", &[(1, "a")]), terminal("T2", &[])],
+    );
+
+    assert_eq!(pushes.len(), 1);
+    assert_eq!(
+        pushes.first().map(|p| p.terminal.clone()),
+        Some(TerminalId::new("T2"))
+    );
+}
+
+/// các máy đi lần lượt, mỗi máy giữ thứ tự của danh sách người
+#[test]
+fn terminals_are_planned_one_after_another_in_input_order() {
+    let pushes = plan(
+        &[desired(1, "a"), desired(2, "b")],
+        &[terminal("T1", &[]), terminal("T2", &[])],
+    );
+
+    let order: Vec<(String, i64)> = pushes
+        .iter()
+        .map(|p| (p.terminal.as_str().to_string(), p.party.0))
         .collect();
     assert_eq!(
-        labels,
+        order,
         vec![
-            ("T1", person(1)),
-            ("T1", card(2)),
-            ("T2", person(1)),
-            ("T2", card(2)),
+            ("T1".to_string(), 1),
+            ("T1".to_string(), 2),
+            ("T2".to_string(), 1),
+            ("T2".to_string(), 2)
         ]
     );
 }
 
-/// không có máy nào hoặc danh mục rỗng thì không có việc
+/// cùng đầu vào cho cùng kế hoạch
 #[test]
-fn nothing_to_plan_without_terminals_or_catalog() {
-    assert!(plan(&[upsert(person(1), 1)], &[]).is_empty());
-    assert!(plan(&[], &[empty_terminal("T1")]).is_empty());
+fn same_input_gives_same_plan() {
+    let people = [desired(1, "a"), desired(2, "b")];
+    let terminals = [terminal("T1", &[(1, "x")]), terminal("T2", &[])];
+
+    assert_eq!(plan(&people, &terminals), plan(&people, &terminals));
+}
+
+/// không có gì để lập kế hoạch
+#[test]
+fn nothing_to_plan_without_terminals_or_people() {
+    assert!(plan(&[], &[terminal("T1", &[])]).is_empty());
+    assert!(plan(&[desired(1, "a")], &[]).is_empty());
+}
+
+/// chưa từng đẩy (`None`) luôn cần đẩy, kể cả khi dấu vân tay mong muốn là chuỗi rỗng
+#[test]
+fn never_pushed_always_needs_a_push() {
+    assert!(needs_push("a", None));
+    assert!(needs_push("", None));
+    assert!(needs_push("a", Some("b")));
+    assert!(!needs_push("a", Some("a")));
 }

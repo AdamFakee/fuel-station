@@ -3,10 +3,11 @@
 //! Server là nơi DUY NHẤT sửa, và đây là đường ghi **duy nhất** vào các bảng `party`, `credential`, `pump`, `sensor`, `terminal`:
 //! không có API nào khác sửa các bảng đó tại máy cục bộ (xem `docs/07-local-data.md` mục 2.3 và 2.4). Đọc để tra người là việc của `Directory`.
 
-use station_core::{CredentialId, PartyId, PortResult, TerminalId, TimeMs};
+use station_core::{CredentialId, PartyId, PortResult, TerminalId, TerminalPerson, TimeMs};
 
-use crate::master_data_source::{Cursor, PullBatch, PumpRecord, SensorRecord, TerminalRecord};
-use crate::terminal_admin::TerminalCommand;
+use crate::master_data_source::{
+    Cursor, FaceSource, PullBatch, PumpRecord, SensorRecord, TerminalRecord,
+};
 
 /// Kết quả áp một lô thay đổi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,46 +29,28 @@ pub struct PumpSetup {
     pub terminal: Option<TerminalRecord>,
 }
 
-/// Một bản ghi cần có trên máy chấm công.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SyncRecord {
-    /// Người hoặc xe.
-    Person(PartyId),
-    /// Thẻ.
-    Card(CredentialId),
-    /// Khuôn mặt.
-    Face(CredentialId),
-}
-
-/// Khóa một dòng đồng bộ: bản ghi nào, trên máy nào.
+/// Khóa một dòng đồng bộ: người nào, trên máy nào. Đơn vị đồng bộ xuống một máy là MỘT NGƯỜI.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SyncKey {
     /// Máy chấm công.
     pub terminal: TerminalId,
-    /// Bản ghi.
-    pub record: SyncRecord,
+    /// Người (hoặc xe) cần được đưa về đúng trạng thái trên máy.
+    pub party: PartyId,
 }
 
-/// Máy phải có hay không còn bản ghi này.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncAction {
-    /// Thêm hoặc cập nhật.
-    Upsert,
-    /// Xóa.
-    Delete,
-}
-
-/// Một dòng đồng bộ còn việc (`terminal_sync`).
+/// Một dòng đồng bộ còn việc (`terminal_sync`): người này cần được xem lại trên máy này.
+///
+/// Dòng `pending` chưa chắc cần gửi lệnh: người gọi so dấu vân tay mong muốn (từ [`PartyRepo::person_state`]) với `pushed_fingerprint`;
+/// giống nhau thì chỉ cần đánh dấu xong, không gọi máy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncRow {
     /// Khóa dòng.
     pub key: SyncKey,
-    /// Việc cần làm.
-    pub action: SyncAction,
-    /// Phiên bản mong muốn.
-    pub desired_version: u64,
-    /// Phiên bản đã đẩy (`None` là máy chưa từng có).
-    pub pushed_version: Option<u64>,
+    /// "Thế hệ" của dòng (tăng mỗi lần danh mục đổi liên quan tới người này); đưa lại cho `mark_synced` để không đánh dấu xong nhầm
+    /// khi người đó lại đổi trong lúc đang đẩy.
+    pub generation: u64,
+    /// Dấu vân tay của lần đẩy thành công gần nhất (`None` là máy chưa từng nhận, hoặc đã bị bỏ vì lần đẩy dở).
+    pub pushed_fingerprint: Option<String>,
     /// Số lần đã thử và lỗi.
     pub attempts: u32,
 }
@@ -105,25 +88,44 @@ pub trait PartyRepo: Send + Sync {
     /// `PortError` khi không đọc được.
     fn station_config(&self) -> PortResult<Vec<PumpSetup>>;
 
-    /// Tối đa `limit` dòng đồng bộ còn việc và đã đến hạn (`pending`, hoặc `failed` đã đến `next_attempt_at`).
+    /// Tối đa `limit` dòng đồng bộ còn việc và đã đến hạn (`pending`, hoặc `failed` đã đến `next_attempt_at`). Mỗi dòng là một người trên một máy.
     ///
     /// # Errors
     /// `PortError` khi không đọc được.
     fn pending_sync(&self, now: TimeMs, limit: usize) -> PortResult<Vec<SyncRow>>;
 
-    /// Dựng lệnh gửi xuống máy chấm công cho một dòng đồng bộ (tên, mã nhân viên, số thẻ, ảnh mặt... đọc từ danh mục cục bộ).
-    ///
-    /// `Ok(None)` nghĩa là chưa dựng được lệnh (ví dụ khuôn mặt chưa có ảnh): dòng đó nên để lại, không phải lỗi.
+    /// Trạng thái MONG MUỐN của một người trên máy chấm công, đọc từ danh mục cục bộ (hồ sơ, các thẻ đang hoạt động, mặt đang hoạt động).
+    /// `sync-planner` băm nó thành dấu vân tay và dựng chuỗi lệnh từ nó.
     ///
     /// # Errors
-    /// `NotFound` nếu bản ghi mà dòng nhắc tới không còn trong danh mục; `PortError` khi không đọc được.
-    fn command_for(&self, row: &SyncRow) -> PortResult<Option<TerminalCommand>>;
+    /// `NotFound` nếu người không còn trong danh mục; `PortError` khi không đọc được.
+    fn person_state(&self, party: PartyId) -> PortResult<TerminalPerson>;
 
-    /// Ghi nhận đã đẩy xong bản ghi tới `version` trên máy.
+    /// Nguồn ảnh của một credential mặt. `Ok(None)` là chưa có ảnh (không phải lỗi): người đó chưa đẩy được, để lại `pending`.
+    ///
+    /// # Errors
+    /// `PortError` khi không đọc được.
+    fn face_source(&self, credential: CredentialId) -> PortResult<Option<FaceSource>>;
+
+    /// Bỏ dấu vân tay đã đẩy của dòng: gọi TRƯỚC khi gửi lệnh đầu tiên của một lần đẩy. Lần đẩy bị dở giữa chừng (máy tắt, lỗi) để máy ở
+    /// trạng thái lưng chừng; nếu dấu vân tay cũ còn đó mà sau đó người này đổi về đúng trạng thái cũ thì sẽ bị coi là "máy đã đúng" và bỏ qua nhầm.
+    ///
+    /// # Errors
+    /// `NotFound` nếu không có dòng; `PortError` khi không ghi được.
+    fn forget_pushed(&self, key: &SyncKey) -> PortResult<()>;
+
+    /// Ghi nhận đã đẩy xong người này tới dấu vân tay `fingerprint` trên máy. `generation` là thế hệ của dòng lúc đọc: người đã đổi tiếp
+    /// trong lúc đẩy (thế hệ cao hơn) thì dòng vẫn `pending` để đẩy lại.
     ///
     /// # Errors
     /// `NotFound` nếu không có dòng; `Conflict` nếu bước chuyển trạng thái không hợp lệ.
-    fn mark_synced(&self, key: &SyncKey, version: u64, at: TimeMs) -> PortResult<()>;
+    fn mark_synced(
+        &self,
+        key: &SyncKey,
+        fingerprint: &str,
+        generation: u64,
+        at: TimeMs,
+    ) -> PortResult<()>;
 
     /// Ghi nhận đẩy lỗi: tăng số lần thử, lưu thông báo lỗi, hẹn thử lại hoặc `dead` theo `failure`.
     ///

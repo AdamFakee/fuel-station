@@ -15,6 +15,7 @@ fn only_timeout_and_unavailable_are_retryable() {
         (ErrorKind::Timeout, true),
         (ErrorKind::Unavailable, true),
         (ErrorKind::Rejected, false),
+        (ErrorKind::Unauthorized, false),
         (ErrorKind::InvalidData, false),
         (ErrorKind::NotFound, false),
         (ErrorKind::Conflict, false),
@@ -33,6 +34,7 @@ fn constructors_set_the_matching_kind() {
     assert_eq!(PortError::timeout("x").kind(), ErrorKind::Timeout);
     assert_eq!(PortError::unavailable("x").kind(), ErrorKind::Unavailable);
     assert_eq!(PortError::rejected("x").kind(), ErrorKind::Rejected);
+    assert_eq!(PortError::unauthorized("x").kind(), ErrorKind::Unauthorized);
     assert_eq!(PortError::invalid_data("x").kind(), ErrorKind::InvalidData);
     assert_eq!(PortError::not_found("x").kind(), ErrorKind::NotFound);
     assert_eq!(PortError::conflict("x").kind(), ErrorKind::Conflict);

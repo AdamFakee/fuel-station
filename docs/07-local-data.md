@@ -241,19 +241,20 @@ CREATE TABLE sync_cursor (               -- đã kéo từ cloud tới đâu
   cursor     TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE TABLE terminal_sync (             -- mỗi bản ghi cần có trên một máy chấm công
+CREATE TABLE terminal_sync (             -- mỗi NGƯỜI cần có trên một máy chấm công (hồ sơ, thẻ, khuôn mặt đi chung một dòng)
   terminal_id     TEXT    NOT NULL REFERENCES terminal (id),
-  kind            TEXT    NOT NULL CHECK (kind IN ('party','credential')),
-  ref_id          INTEGER NOT NULL,      -- party.id hoặc credential.id
-  desired_version INTEGER NOT NULL,      -- version mong muốn (từ danh mục cục bộ)
-  pushed_version  INTEGER NOT NULL DEFAULT 0,
+  kind            TEXT    NOT NULL CHECK (kind IN ('party','credential')),   -- chỉ còn 'party' (migration 0006 xóa 'credential')
+  ref_id          INTEGER NOT NULL,      -- party.id
+  desired_version INTEGER NOT NULL,      -- "thế hệ" của dòng: tăng 1 mỗi lần người hoặc thẻ, mặt của người đổi
+  pushed_version  INTEGER NOT NULL DEFAULT 0,   -- thế hệ đã đẩy
   state           TEXT    NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','synced','failed','dead')),
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER NOT NULL DEFAULT 0,
   last_error      TEXT,
   updated_at      INTEGER NOT NULL,
+  pushed_fingerprint TEXT,               -- dấu vân tay (băm) của trạng thái đã đẩy THÀNH CÔNG; trống = máy chưa nhận đủ, cần đẩy cả chuỗi (migration 0006)
   PRIMARY KEY (terminal_id, kind, ref_id),
-  CHECK (state <> 'synced' OR pushed_version >= desired_version)   -- "đã đồng bộ" thì phải đã đẩy đủ version
+  CHECK (state <> 'synced' OR pushed_version >= desired_version)   -- "đã đồng bộ" thì phải đã đẩy đủ thế hệ
 ) WITHOUT ROWID;
 CREATE INDEX ix_terminal_sync_due ON terminal_sync (state, next_attempt_at);
 -- FSM: pending -> synced | failed ; failed -> pending (đến hạn thử lại) | dead (quá số lần) ;
@@ -319,12 +320,23 @@ Hoạt ảnh các luồng 6 đến 8 ở `docs/architecture.html`. Nguyên tắc
 | Kéo thay đổi, không kéo toàn bộ | `sync_cursor` lưu mốc đã kéo tới; cloud trả các thay đổi có version lớn hơn |
 | **Áp thay đổi trong một giao dịch** | áp vào `party`, `credential`; đặt `terminal_sync` thành `pending`; dời cursor. Lỗi giữa chừng thì không dời cursor |
 | Áp lại không hại (idempotent) | chỉ áp thay đổi có `version` lớn hơn `party.version` hoặc `credential.version` hiện có; tới trùng thì bỏ qua |
-| Đẩy xuống máy theo kế hoạch | `sync-planner` (hàm thuần) sinh lệnh: thêm người, rồi thẻ, rồi mặt; xóa thì ngược lại |
+| **Đồng bộ xuống máy: MỘT NGƯỜI MỘT THAO TÁC** | `terminal_sync` chỉ có dòng `kind = 'party'`; người hoặc thẻ, mặt của người đổi thì dòng của người đó trên mọi máy về `pending` |
+| So bằng **dấu vân tay**, không so phiên bản từng bản ghi | `sync-planner::person_fingerprint` băm trạng thái mong muốn (trạng thái, mã nhân viên, tên, hiệu lực, tập số thẻ đang hoạt động, mặt đang hoạt động); khác `pushed_fingerprint` (hoặc chưa có) thì đẩy, giống thì bỏ qua. Máy mới chưa có dấu vân tay nào nên nhận toàn bộ |
+| Chuỗi lệnh của một người cố định | `sync-planner::person_steps`. Hoạt động: `UpsertPerson`, `DeleteAllCards`, `UpsertCard` từng thẻ, rồi `UpsertFace` hoặc `DeleteFace`. Bị cấm hoặc ngưng: `DeletePerson`. Không có lệnh xóa nào chạy sau lệnh thêm của cùng khóa (máy khóa thẻ theo số thẻ, mặt theo mã nhân viên) |
+| Lần đẩy dở không để lại dấu vân tay cũ | `PartyRepo::forget_pushed` bỏ `pushed_fingerprint` trước khi gửi lệnh đầu; chỉ khi xong cả chuỗi mới ghi dấu vân tay mới |
 | Lệnh xuống máy đều là upsert hoặc xóa theo mã | làm lại nhiều lần không hại, nên thử lại an toàn |
 | Lỗi thì lùi lịch, không mất | `terminal_sync`: `pending → failed` (tăng `attempts`, đặt `next_attempt_at`), quá số lần → `dead` cảnh báo |
 | Hỗ trợ nhiều máy chấm công | khóa chính có `terminal_id` |
 
 `terminal_sync` cũng là một FSM nhỏ có trigger chặn chuyển trạng thái sai (xem schema).
+
+**Nâng cấp từ bản đồng bộ theo từng bản ghi:** migration `0006_sync_by_person.sql` xóa các dòng `kind = 'credential'` và đặt mọi dòng người về `pending` với dấu vân tay trống,
+nên chu kỳ đầu tiên sau khi nâng cấp tự đẩy lại TOÀN BỘ người xuống mọi máy (sửa các máy đang lệch so với danh mục).
+
+**Thêm kiểu nhận diện mới (ví dụ vân tay)** không cần loại dòng đồng bộ, luật thứ tự hay luật xóa riêng: thêm trường vào `station_core::TerminalPerson`, đưa vào phần băm
+(`person_fingerprint`) và thêm một bước vào `person_steps`. Xem `crates/domain/sync-planner/README.md`.
+
+**Ảnh mặt chưa có:** người có mặt đang hoạt động mà chưa có ảnh thì chưa đẩy được: để `pending`, không gửi lệnh nào cho người đó (không chặn người khác); ảnh về thì tự đẩy.
 
 Lưu ý còn mở: **ảnh mặt** do cloud cấp (URL hoặc dữ liệu), adapter tải về rồi đẩy xuống máy bằng `FDSetUp`; ảnh được
 thu nhỏ trước khi đẩy. **Vân tay:** máy hỗ trợ nhưng cách đẩy mẫu vân tay xuống qua ISAPI chưa kiểm chứng.

@@ -50,6 +50,9 @@ impl TerminalAdmin for FakeTerminalAdmin {
             TerminalCommand::DeleteCard { card_no } => {
                 machine.cards.remove(card_no);
             }
+            TerminalCommand::DeleteAllCards { employee_no } => {
+                machine.cards.retain(|_, owner| owner != employee_no);
+            }
             TerminalCommand::UpsertFace { employee_no, .. } => {
                 if !machine.people.contains_key(employee_no) {
                     return Err(PortError::rejected("phải thêm người trước khi thêm mặt"));
@@ -184,4 +187,49 @@ fn an_unreachable_terminal_is_a_retryable_error() {
         .expect_err("máy tắt");
 
     assert!(error.is_retryable());
+}
+
+/// xóa hết thẻ của một người: thẻ của người khác và chính người đó còn nguyên; người không tồn tại hoặc không có thẻ cũng không phải lỗi
+#[test]
+fn deleting_all_cards_of_a_person_leaves_the_person_and_other_peoples_cards() {
+    let admin = FakeTerminalAdmin::default();
+    admin
+        .apply(&t1(), &upsert_person("tuan"))
+        .expect("không lỗi");
+    admin
+        .apply(&t1(), &upsert_person("lan"))
+        .expect("không lỗi");
+    for (employee, card) in [("tuan", "0001"), ("tuan", "0002"), ("lan", "0003")] {
+        admin
+            .apply(
+                &t1(),
+                &TerminalCommand::UpsertCard {
+                    employee_no: employee.to_string(),
+                    card_no: card.to_string(),
+                },
+            )
+            .expect("không lỗi");
+    }
+
+    admin
+        .apply(
+            &t1(),
+            &TerminalCommand::DeleteAllCards {
+                employee_no: "tuan".to_string(),
+            },
+        )
+        .expect("không lỗi");
+    admin
+        .apply(
+            &t1(),
+            &TerminalCommand::DeleteAllCards {
+                employee_no: "khong-co".to_string(),
+            },
+        )
+        .expect("người không tồn tại không phải lỗi");
+
+    let all = admin.terminals.lock().unwrap();
+    assert_eq!(all["T1"].people.len(), 2, "người vẫn còn");
+    assert_eq!(all["T1"].cards.len(), 1);
+    assert_eq!(all["T1"].cards["0003"], "lan");
 }

@@ -69,7 +69,6 @@ fn driver() -> PersonEntry {
         status: PersonStatus::Active,
         valid_from: Some(1_000),
         valid_to: Some(2_000),
-        allowed_here: true,
         version: 1,
         credentials: vec![
             card(20_001, "DCARD0001"),
@@ -88,7 +87,6 @@ fn vehicle() -> PersonEntry {
         status: PersonStatus::Active,
         valid_from: None,
         valid_to: None,
-        allowed_here: true,
         version: 1,
         credentials: vec![card(10_001, "VCARD0001")],
     }

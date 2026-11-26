@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use station_core::{ErrorKind, PortResult, TerminalId, TimeMs};
+use station_core::{DurationMs, ErrorKind, PortResult, TerminalId, TimeMs};
 use station_ports::master_data_source::FaceSource;
 use station_ports::terminal_admin::{TerminalAdmin, TerminalCommand};
 
@@ -118,6 +118,32 @@ fn upsert_card_puts_card_info_linked_to_the_employee() {
     assert_eq!(
         json_body(&http, 0),
         json!({"CardInfo": {"employeeNo": "DRV0007", "cardNo": "1000079190", "cardType": "normalCard"}})
+    );
+}
+
+/// xóa hết thẻ của người: PUT CardInfo/SetUp với `deleteCard: true` và `employeeNo`, KHÔNG có `cardNo` (tài liệu ISAPI A.40), thời gian chờ 60 giây
+#[test]
+fn delete_all_cards_puts_card_setup_with_delete_card_and_no_card_number() {
+    let http = Arc::new(FakeHttp::default());
+
+    admin_with(&http)
+        .apply(
+            &t1(),
+            &TerminalCommand::DeleteAllCards {
+                employee_no: "DRV0007".to_string(),
+            },
+        )
+        .expect("không lỗi");
+
+    let request = http.request(0);
+    assert_eq!(
+        request.path,
+        "/ISAPI/AccessControl/CardInfo/SetUp?format=json"
+    );
+    assert_eq!(request.timeout, DurationMs(60_000));
+    assert_eq!(
+        json_body(&http, 0),
+        json!({"CardInfo": {"employeeNo": "DRV0007", "deleteCard": true}})
     );
 }
 
@@ -244,7 +270,7 @@ fn http_200_with_status_code_1_is_success() {
     apply_with(200, "").expect("thân rỗng vẫn là thành công theo HTTP");
 }
 
-/// 5xx tạm thời thử lại được; 4xx và `statusCode` khác 1 là từ chối (thử lại cũng vô ích)
+/// 5xx tạm thời thử lại được; 4xx và `statusCode` khác 1 là từ chối (thử lại cũng vô ích); 401 và 403 là sai tài khoản (lỗi cả máy)
 #[test]
 fn server_errors_are_retryable_and_client_errors_are_rejections() {
     let server = apply_with(503, "").expect_err("5xx");
@@ -258,9 +284,49 @@ fn server_errors_are_retryable_and_client_errors_are_rejections() {
 
     assert!(server.is_retryable());
     assert_eq!(client.kind(), ErrorKind::Rejected);
-    assert_eq!(unauthorized.kind(), ErrorKind::Rejected);
+    assert_eq!(unauthorized.kind(), ErrorKind::Unauthorized);
+    assert!(!unauthorized.is_retryable());
     assert_eq!(device.kind(), ErrorKind::Rejected);
     assert!(device.message().contains("Invalid Operation"));
+}
+
+/// máy không nhận ảnh: thông báo nói rõ lý do và KHÔNG chứa dữ liệu ảnh (trước đây in cả mảng byte, không đọc nổi)
+#[test]
+fn a_rejected_face_is_explained_without_dumping_the_image() {
+    let http = Arc::new(FakeHttp::default());
+    http.queue_status(
+        400,
+        r#"{"statusCode":6,"subStatusCode":"SubpicAnalysisModelingError","errorMsg":"saveFacePic"}"#,
+    );
+    let command = TerminalCommand::UpsertFace {
+        employee_no: "DRV0007".to_string(),
+        image: FaceSource::Bytes(vec![0xAB; 20_000]),
+    };
+
+    let error = admin_with(&http)
+        .apply(&t1(), &command)
+        .expect_err("máy từ chối ảnh");
+
+    assert_eq!(error.kind(), ErrorKind::Rejected);
+    let message = error.message();
+    assert!(message.contains("DRV0007") && message.contains("Bytes(20000 byte)"));
+    assert!(message.contains("SubpicAnalysisModelingError"));
+    assert!(message.contains("không dựng được khuôn mặt"));
+    assert!(message.len() < 500, "thông báo dài {}", message.len());
+}
+
+/// 401 và 403 đều là từ chối tài khoản: người gọi phải dừng với cả máy, không thử từng lệnh
+#[test]
+fn unauthorized_and_forbidden_are_account_level_errors() {
+    for status in [401, 403] {
+        let error = apply_with(status, "").expect_err("từ chối tài khoản");
+        assert_eq!(error.kind(), ErrorKind::Unauthorized, "HTTP {status}");
+    }
+    // 404 và 400 vẫn chỉ là lệnh bị từ chối
+    assert_eq!(
+        apply_with(404, "").expect_err("lệnh sai").kind(),
+        ErrorKind::Rejected
+    );
 }
 
 /// lỗi truyền (mất kết nối, hết giờ) đi thẳng lên, không bị đổi loại

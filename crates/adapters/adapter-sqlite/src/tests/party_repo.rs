@@ -1,15 +1,14 @@
-//! Test của `PartyRepo` trên SQLite: áp thay đổi, cursor, cấu hình trạm và các dòng đồng bộ xuống máy chấm công.
+//! Test của `PartyRepo` trên SQLite: áp thay đổi, cursor, cấu hình trạm và các dòng đồng bộ xuống máy chấm công (mỗi dòng là MỘT NGƯỜI trên một máy).
 
 use station_core::{
     CredentialId, CredentialStatus, ErrorKind, Method, PartyId, PartyKind, PartyStatus, Person,
-    PumpId, Secret, SensorSerial, TerminalId, TimeMs,
+    PumpId, Secret, SensorSerial, TerminalId, TerminalPerson, TimeMs,
 };
 use station_ports::master_data_source::{
     Change, CredentialRecord, Cursor, FaceRecord, FaceSource, GoneKind, PartyRecord, PullBatch,
     PumpRecord, Removed, SensorRecord, TerminalRecord,
 };
-use station_ports::party_repo::{PartyRepo, SyncAction, SyncFailure, SyncKey, SyncRecord, SyncRow};
-use station_ports::terminal_admin::TerminalCommand;
+use station_ports::party_repo::{PartyRepo, SyncFailure, SyncKey, SyncRow};
 
 use super::{SqliteStore, count_rows};
 
@@ -26,7 +25,6 @@ fn person(id: i64, kind: PartyKind, status: PartyStatus) -> Person {
         status,
         valid_from: None,
         valid_to: None,
-        allowed_here: true,
     }
 }
 
@@ -140,32 +138,77 @@ fn pending(store: &SqliteStore) -> Vec<SyncRow> {
         .pending_sync(TimeMs(u64::MAX / 4), 1_000)
         .expect("đọc dòng đồng bộ")
 }
-
-fn key(terminal: &str, record: SyncRecord) -> SyncKey {
+fn person_key(terminal: &str, id: i64) -> SyncKey {
     SyncKey {
         terminal: TerminalId::new(terminal),
-        record,
+        party: PartyId(id),
     }
 }
 
-fn person_key(terminal: &str, id: i64) -> SyncKey {
-    key(terminal, SyncRecord::Person(PartyId(id)))
-}
-
 fn sync_state(store: &SqliteStore, k: &SyncKey) -> String {
-    let (kind, id) = match k.record {
-        SyncRecord::Person(p) => ("party", p.0),
-        SyncRecord::Card(c) | SyncRecord::Face(c) => ("credential", c.0),
-    };
     store
         .with_connection(|c| {
             c.query_row(
-                "SELECT state FROM terminal_sync WHERE terminal_id = ?1 AND kind = ?2 AND ref_id = ?3",
-                rusqlite::params![k.terminal.as_str(), kind, id],
+                "SELECT state FROM terminal_sync WHERE terminal_id = ?1 AND kind = 'party' AND ref_id = ?2",
+                rusqlite::params![k.terminal.as_str(), k.party.0],
                 |r| r.get(0),
             )
         })
         .expect("đọc trạng thái đồng bộ")
+}
+
+/// Giả lập một chu kỳ đẩy thành công: mọi dòng đang chờ được đánh dấu đã đẩy với dấu vân tay `fingerprint`.
+fn sync_everything(store: &SqliteStore, fingerprint: &str) {
+    for row in pending(store) {
+        store
+            .mark_synced(&row.key, fingerprint, row.generation, NOW)
+            .expect("đã đẩy");
+    }
+}
+
+/// Các người đang chờ đẩy xuống máy `terminal` (mã người, theo thứ tự).
+fn pending_parties(store: &SqliteStore, terminal: &str) -> Vec<i64> {
+    pending(store)
+        .into_iter()
+        .filter(|r| r.key.terminal.as_str() == terminal)
+        .map(|r| r.key.party.0)
+        .collect()
+}
+
+fn state_of(store: &SqliteStore, id: i64) -> TerminalPerson {
+    store
+        .person_state(PartyId(id))
+        .expect("đọc trạng thái người")
+}
+
+fn revoked_card(id: i64, party: i64, code: &str, version: u64) -> Change {
+    credential(
+        id,
+        party,
+        Method::Card,
+        code,
+        CredentialStatus::Revoked,
+        version,
+    )
+}
+
+fn face_credential(id: i64, party: i64, status: CredentialStatus, version: u64) -> Change {
+    credential(
+        id,
+        party,
+        Method::Face,
+        &format!("p{party}"),
+        status,
+        version,
+    )
+}
+
+fn face_image(credential: i64, url: &str, version: u64) -> Change {
+    Change::Face(FaceRecord {
+        credential_id: CredentialId(credential),
+        source: FaceSource::Url(url.to_string()),
+        version,
+    })
 }
 
 // ---- áp thay đổi và cursor ----------------------------------------------------------------------
@@ -193,7 +236,7 @@ fn apply_stores_party_moves_cursor_and_marks_every_terminal_pending() {
     assert_eq!(terminals, vec!["T1", "T2"]);
     assert!(
         rows.iter()
-            .all(|r| r.action == SyncAction::Upsert && r.pushed_version.is_none())
+            .all(|r| r.key.party == PartyId(7) && r.pushed_fingerprint.is_none())
     );
 }
 
@@ -203,9 +246,7 @@ fn stale_version_does_not_overwrite_newer() {
     let store = store_with_terminals(false);
     let newer = party_with(person(7, PartyKind::Driver, PartyStatus::Active), 5);
     apply(&store, vec![newer], "c1");
-    store
-        .mark_synced(&person_key("T1", 7), 5, NOW)
-        .expect("không lỗi");
+    sync_everything(&store, "fp");
     let mut older_person = person(7, PartyKind::Driver, PartyStatus::Blocked);
     older_person.name = "Tên cũ".to_string();
 
@@ -282,161 +323,303 @@ fn applying_topology_change_skips_only_the_conflicting_record() {
     );
 }
 
-// ---- hành động và máy chấm công mới -------------------------------------------------------------
+// ---- đơn vị đồng bộ là người, và máy chấm công mới ----------------------------------------------
 
-/// thu hồi credential và cấm người sinh hành động xóa
+/// thẻ và mặt không có dòng đồng bộ riêng: mỗi máy chỉ có đúng một dòng cho mỗi người
 #[test]
-fn revoked_credential_and_blocked_person_become_delete_actions() {
-    let store = store_with_terminals(false);
+fn only_people_have_sync_rows_never_credentials() {
+    let store = store_with_terminals(true);
+
     apply(
         &store,
         vec![
             party(1, 1),
-            party_with(person(2, PartyKind::Driver, PartyStatus::Blocked), 1),
+            party(2, 1),
             card(10, 1, "C1", 1),
-            credential(11, 1, Method::Card, "C2", CredentialStatus::Revoked, 1),
+            face_credential(11, 1, CredentialStatus::Active, 1),
+            face_image(11, "http://server/face/p1.jpg", 1),
+            revoked_card(12, 2, "C2", 2),
         ],
         "c1",
     );
 
-    let rows = pending(&store);
-
-    let by_record = |record: SyncRecord| {
-        rows.iter()
-            .find(|r| r.key.record == record)
-            .map(|r| r.action)
-    };
+    assert_eq!(count_rows(&store, "terminal_sync"), 4, "2 người x 2 máy");
     assert_eq!(
-        by_record(SyncRecord::Person(PartyId(1))),
-        Some(SyncAction::Upsert)
-    );
-    assert_eq!(
-        by_record(SyncRecord::Person(PartyId(2))),
-        Some(SyncAction::Delete)
-    );
-    assert_eq!(
-        by_record(SyncRecord::Card(CredentialId(10))),
-        Some(SyncAction::Upsert)
-    );
-    assert_eq!(
-        by_record(SyncRecord::Card(CredentialId(11))),
-        Some(SyncAction::Delete)
+        store
+            .with_connection(|c| c.query_row(
+                "SELECT count(*) FROM terminal_sync WHERE kind <> 'party'",
+                [],
+                |r| r.get::<_, i64>(0)
+            ))
+            .expect("đếm"),
+        0
     );
 }
 
-/// thẻ và mặt của người bị cấm cũng là hành động xóa (máy đòi có người trước rồi mới nhận thẻ, nên không đẩy thẻ của người không được đẩy)
+/// trạng thái mong muốn của người: các thẻ đang hoạt động (đã sắp, thẻ thu hồi không có), tên, mã nhân viên, hiệu lực
 #[test]
-fn credentials_of_a_blocked_person_become_delete_actions() {
+fn person_state_lists_the_active_cards_sorted_and_skips_revoked_ones() {
+    let store = store_with_terminals(false);
+    let mut with_validity = person(7, PartyKind::Driver, PartyStatus::Active);
+    with_validity.valid_from = Some(TimeMs(1_000_000));
+    apply(
+        &store,
+        vec![
+            party_with(with_validity, 1),
+            card(71, 7, "0002", 1),
+            card(70, 7, "0001", 1),
+            revoked_card(72, 7, "OLD", 2),
+        ],
+        "c1",
+    );
+
+    let state = state_of(&store, 7);
+
+    assert_eq!(state.cards, vec!["0001".to_string(), "0002".to_string()]);
+    assert_eq!(
+        (
+            state.code.as_str(),
+            state.name.as_str(),
+            state.status,
+            state.valid_from,
+            state.valid_to
+        ),
+        (
+            "p7",
+            "Người 7",
+            PartyStatus::Active,
+            Some(TimeMs(1_000_000)),
+            None
+        )
+    );
+    assert_eq!(state.face, None);
+}
+
+/// người bị cấm hoặc ngưng: trạng thái nói đúng (sync-planner sẽ chỉ xóa người); thẻ của họ vẫn đọc được nhưng không còn quan trọng
+#[test]
+fn person_state_reports_the_status_of_a_blocked_or_inactive_person() {
     let store = store_with_terminals(false);
     apply(
         &store,
         vec![
             party_with(person(5, PartyKind::Driver, PartyStatus::Blocked), 1),
-            card(50, 5, "BLOCKEDCARD", 1),
-            credential(51, 5, Method::Face, "p5", CredentialStatus::Active, 1),
-        ],
-        "c1",
-    );
-
-    let rows = pending(&store);
-
-    let action_of = |record: SyncRecord| {
-        rows.iter()
-            .find(|r| r.key.record == record)
-            .map(|r| r.action)
-    };
-    assert_eq!(
-        action_of(SyncRecord::Card(CredentialId(50))),
-        Some(SyncAction::Delete)
-    );
-    assert_eq!(
-        action_of(SyncRecord::Face(CredentialId(51))),
-        Some(SyncAction::Delete)
-    );
-}
-
-/// người được bỏ cấm thì thẻ của họ lại được đẩy
-#[test]
-fn credentials_are_pushed_again_when_the_person_is_unblocked() {
-    let store = store_with_terminals(false);
-    apply(
-        &store,
-        vec![
-            party_with(person(5, PartyKind::Driver, PartyStatus::Blocked), 1),
+            party_with(person(6, PartyKind::Driver, PartyStatus::Inactive), 1),
             card(50, 5, "C", 1),
         ],
         "c1",
     );
-    apply(
-        &store,
-        vec![party_with(
-            person(5, PartyKind::Driver, PartyStatus::Active),
-            2,
-        )],
-        "c2",
-    );
 
-    let rows = pending(&store);
-
-    let card_row = rows
-        .iter()
-        .find(|r| r.key.record == SyncRecord::Card(CredentialId(50)))
-        .expect("có dòng thẻ");
-    assert_eq!(card_row.action, SyncAction::Upsert);
+    assert_eq!(state_of(&store, 5).status, PartyStatus::Blocked);
+    assert_eq!(state_of(&store, 6).status, PartyStatus::Inactive);
 }
-/// vân tay chưa đồng bộ được: không sinh dòng đồng bộ
-#[test]
-fn fingerprint_credentials_are_not_queued_for_sync() {
-    let store = store_with_terminals(false);
 
+/// mặt đang hoạt động: lấy mặt mới nhất, kèm phiên bản của credential và của ảnh (ảnh chưa về thì `None`); mặt đã thu hồi không tính
+#[test]
+fn person_state_takes_the_newest_active_face_with_its_image_version() {
+    let store = store_with_terminals(false);
     apply(
         &store,
         vec![
-            party(1, 1),
-            credential(
-                10,
-                1,
-                Method::Fingerprint,
-                "p1",
-                CredentialStatus::Active,
-                1,
-            ),
+            party(7, 1),
+            face_credential(71, 7, CredentialStatus::Revoked, 2),
+            face_credential(72, 7, CredentialStatus::Active, 4),
         ],
         "c1",
     );
 
-    let credential_rows = pending(&store)
-        .into_iter()
-        .filter(|r| matches!(r.key.record, SyncRecord::Card(_) | SyncRecord::Face(_)))
-        .count();
-    assert_eq!(credential_rows, 0);
+    let without_image = state_of(&store, 7).face.expect("có mặt");
+    apply(&store, vec![face_image(72, "http://s/a.jpg", 3)], "c2");
+    let with_image = state_of(&store, 7).face.expect("có mặt");
+
+    assert_eq!(without_image.credential, CredentialId(72));
+    assert_eq!(without_image.version, 4);
+    assert_eq!(without_image.image_version, None);
+    assert_eq!(with_image.image_version, Some(3));
 }
 
-/// máy chấm công mới nhận TOÀN BỘ danh mục hiện có
+/// người không còn mặt nào đang hoạt động thì không có mặt trong trạng thái (gỡ ảnh trên admin)
 #[test]
-fn a_new_terminal_gets_the_full_existing_catalog() {
+fn person_state_has_no_face_when_the_only_face_is_revoked() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![
+            party(7, 1),
+            face_credential(71, 7, CredentialStatus::Revoked, 2),
+        ],
+        "c1",
+    );
+
+    assert_eq!(state_of(&store, 7).face, None);
+}
+
+/// vân tay chưa đồng bộ được: không vào trạng thái mong muốn và không làm ai phải đẩy lại
+#[test]
+fn fingerprint_credentials_are_ignored_by_person_state_and_do_not_requeue_anyone() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(1, 1), card(10, 1, "C", 1)], "c1");
+    sync_everything(&store, "fp");
+    let before = state_of(&store, 1);
+
+    apply(
+        &store,
+        vec![credential(
+            11,
+            1,
+            Method::Fingerprint,
+            "p1",
+            CredentialStatus::Active,
+            1,
+        )],
+        "c2",
+    );
+
+    assert!(pending(&store).is_empty());
+    assert_eq!(state_of(&store, 1), before);
+}
+
+/// người không có trong danh mục thì `NotFound`
+#[test]
+fn person_state_of_a_missing_person_is_not_found() {
+    let store = store_with_terminals(false);
+
+    let error = store.person_state(PartyId(404)).expect_err("không có");
+
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+}
+
+// ---- đổi gì thì ai phải đẩy lại ----------------------------------------------------------------------
+
+/// thêm thẻ, thu hồi thẻ, đổi mặt, đổi ảnh: người sở hữu quay về `pending` trên MỌI máy (người khác thì không)
+#[test]
+fn a_credential_or_face_change_puts_only_its_owner_back_to_pending_on_every_terminal() {
+    let store = store_with_terminals(true);
+    apply(
+        &store,
+        vec![party(1, 1), party(2, 1), card(10, 1, "C1", 1)],
+        "c1",
+    );
+    sync_everything(&store, "fp");
+    assert!(pending(&store).is_empty());
+
+    let steps: Vec<(&str, Vec<Change>)> = vec![
+        ("thẻ mới", vec![card(11, 1, "C2", 1)]),
+        ("thu hồi thẻ", vec![revoked_card(10, 1, "C1", 2)]),
+        (
+            "mặt mới",
+            vec![face_credential(12, 1, CredentialStatus::Active, 1)],
+        ),
+        ("ảnh mới", vec![face_image(12, "http://s/b.jpg", 1)]),
+        (
+            "gỡ mặt",
+            vec![face_credential(12, 1, CredentialStatus::Revoked, 2)],
+        ),
+    ];
+    for (what, changes) in steps {
+        apply(&store, changes, "cx");
+
+        assert_eq!(pending_parties(&store, "T1"), vec![1], "{what}: T1");
+        assert_eq!(pending_parties(&store, "T2"), vec![1], "{what}: T2");
+        sync_everything(&store, "fp");
+    }
+}
+
+/// credential đổi chủ (cùng mã credential, sang người khác): cả chủ cũ lẫn chủ mới đều phải đẩy lại
+#[test]
+fn a_credential_moved_to_another_person_requeues_both_people() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![party(5, 1), party(6, 1), card(50, 5, "C", 1)],
+        "c1",
+    );
+    sync_everything(&store, "fp");
+
+    apply(&store, vec![card(50, 6, "C", 2)], "c2");
+
+    assert_eq!(pending_parties(&store, "T1"), vec![5, 6]);
+    assert!(state_of(&store, 5).cards.is_empty());
+    assert_eq!(state_of(&store, 6).cards, vec!["C".to_string()]);
+}
+
+/// thu hồi rồi cấp lại đúng số thẻ đó: số thẻ vẫn có trong trạng thái mong muốn (lệnh xóa thẻ không còn nằm riêng để va vào lệnh thêm)
+#[test]
+fn reissuing_the_same_card_number_keeps_it_in_the_person_state() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![
+            party(5, 1),
+            revoked_card(50, 5, "C", 2),
+            card(51, 5, "C", 1),
+        ],
+        "c1",
+    );
+
+    assert_eq!(state_of(&store, 5).cards, vec!["C".to_string()]);
+}
+
+/// chuyển số thẻ từ người này sang người khác: người cũ hết thẻ, người mới có; cả hai đều chờ đẩy
+#[test]
+fn moving_a_card_number_to_another_person_updates_both_states() {
+    let store = store_with_terminals(false);
+    apply(
+        &store,
+        vec![
+            party(5, 1),
+            party(6, 1),
+            revoked_card(50, 5, "C", 2),
+            card(51, 6, "C", 1),
+        ],
+        "c1",
+    );
+
+    assert!(state_of(&store, 5).cards.is_empty());
+    assert_eq!(state_of(&store, 6).cards, vec!["C".to_string()]);
+    assert_eq!(pending_parties(&store, "T1"), vec![5, 6]);
+}
+
+/// bị cấm rồi bỏ cấm: người quay về `pending` mỗi lần đổi trạng thái; không cần nhớ phiên bản đã đẩy của thẻ hay mặt
+#[test]
+fn blocking_and_unblocking_a_person_puts_them_back_to_pending_each_time() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
+    sync_everything(&store, "active");
+
+    apply(
+        &store,
+        vec![party_with(
+            person(1, PartyKind::Driver, PartyStatus::Blocked),
+            2,
+        )],
+        "c2",
+    );
+    assert_eq!(pending_parties(&store, "T1"), vec![1]);
+    assert_eq!(state_of(&store, 1).status, PartyStatus::Blocked);
+    sync_everything(&store, "blocked");
+
+    apply(&store, vec![party(1, 3)], "c3");
+
+    let row = pending(&store).into_iter().next().expect("chờ đẩy lại");
+    assert_eq!(state_of(&store, 1).status, PartyStatus::Active);
+    assert_eq!(state_of(&store, 1).cards, vec!["C1".to_string()]);
+    assert_eq!(
+        row.pushed_fingerprint.as_deref(),
+        Some("blocked"),
+        "dấu vân tay của lần đẩy trước còn đó để so"
+    );
+}
+
+/// máy chấm công mới nhận TOÀN BỘ người hiện có (chưa có dấu vân tay); máy cũ không có việc
+#[test]
+fn a_new_terminal_gets_every_existing_person() {
     let store = store_with_terminals(false);
     apply(
         &store,
         vec![party(1, 3), party(2, 1), card(10, 1, "C1", 2)],
         "c1",
     );
-    for record in [
-        SyncRecord::Person(PartyId(1)),
-        SyncRecord::Person(PartyId(2)),
-        SyncRecord::Card(CredentialId(10)),
-    ] {
-        let version = if record == SyncRecord::Person(PartyId(2)) {
-            1
-        } else if record == SyncRecord::Person(PartyId(1)) {
-            3
-        } else {
-            2
-        };
-        store
-            .mark_synced(&key("T1", record), version, NOW)
-            .expect("không lỗi");
-    }
+    sync_everything(&store, "fp");
     assert!(pending(&store).is_empty());
 
     apply(
@@ -450,49 +633,77 @@ fn a_new_terminal_gets_the_full_existing_catalog() {
         rows.iter().all(|r| r.key.terminal.as_str() == "T2"),
         "máy cũ không có việc"
     );
-    assert_eq!(rows.len(), 3);
-    let party1 = rows
-        .iter()
-        .find(|r| r.key.record == SyncRecord::Person(PartyId(1)))
-        .expect("có người 1");
-    assert_eq!(party1.desired_version, 3, "phiên bản hiện tại của danh mục");
+    assert_eq!(pending_parties(&store, "T2"), vec![1, 2]);
+    assert!(rows.iter().all(|r| r.pushed_fingerprint.is_none()));
 }
 
 // ---- trạng thái đồng bộ -------------------------------------------------------------------------
 
-/// đẩy xong thì `synced`; bản ghi đổi tiếp thì quay về `pending`
+/// đẩy xong thì `synced` và ghi dấu vân tay; người đổi tiếp thì quay về `pending`, dấu vân tay đã đẩy vẫn còn để so
 #[test]
-fn mark_synced_then_a_newer_version_puts_the_row_back_to_pending() {
+fn mark_synced_records_the_fingerprint_and_a_later_change_puts_the_row_back_to_pending() {
     let store = store_with_terminals(false);
     apply(&store, vec![party(7, 1)], "c1");
+    let row = pending(&store).remove(0);
 
     store
-        .mark_synced(&person_key("T1", 7), 1, NOW)
+        .mark_synced(&row.key, "fp1", row.generation, NOW)
         .expect("không lỗi");
     assert_eq!(sync_state(&store, &person_key("T1", 7)), "synced");
     assert!(pending(&store).is_empty());
 
     apply(&store, vec![party(7, 2)], "c2");
+
     let rows = pending(&store);
     assert_eq!(rows.len(), 1);
-    assert_eq!(
-        (rows[0].desired_version, rows[0].pushed_version),
-        (2, Some(1))
-    );
+    assert_eq!(rows[0].pushed_fingerprint.as_deref(), Some("fp1"));
+    assert!(rows[0].generation > row.generation);
 }
 
-/// đẩy bản cũ trong lúc bản ghi đã đổi tiếp thì chưa được coi là `synced`
+/// đẩy xong một thế hệ cũ trong lúc người đã đổi tiếp thì chưa được coi là `synced`, nhưng dấu vân tay vừa đẩy vẫn được ghi (máy đang có thật thứ đó)
 #[test]
-fn pushing_an_older_version_keeps_the_row_pending() {
+fn pushing_an_older_generation_keeps_the_row_pending() {
     let store = store_with_terminals(false);
     apply(&store, vec![party(7, 1)], "c1");
-    apply(&store, vec![party(7, 2)], "c2");
+    let row = pending(&store).remove(0);
+    apply(&store, vec![card(70, 7, "C", 1)], "c2");
 
     store
-        .mark_synced(&person_key("T1", 7), 1, NOW)
+        .mark_synced(&row.key, "fp-old", row.generation, NOW)
         .expect("không lỗi");
 
     assert_eq!(sync_state(&store, &person_key("T1", 7)), "pending");
+    assert_eq!(
+        pending(&store)[0].pushed_fingerprint.as_deref(),
+        Some("fp-old")
+    );
+}
+
+/// bỏ dấu vân tay đã đẩy (trước khi gửi lệnh đầu của một lần đẩy): dòng giữ nguyên trạng thái, chỉ mất dấu vân tay; dòng lạ thì `NotFound`
+#[test]
+fn forgetting_the_pushed_fingerprint_keeps_the_state() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(7, 1)], "c1");
+    sync_everything(&store, "fp");
+    let k = person_key("T1", 7);
+
+    store.forget_pushed(&k).expect("không lỗi");
+    let missing = store
+        .forget_pushed(&person_key("T9", 9))
+        .expect_err("không có dòng");
+
+    assert_eq!(sync_state(&store, &k), "synced");
+    let fingerprint: Option<String> = store
+        .with_connection(|c| {
+            c.query_row(
+                "SELECT pushed_fingerprint FROM terminal_sync WHERE terminal_id = 'T1' AND ref_id = 7",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .expect("đọc");
+    assert_eq!(fingerprint, None);
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
 }
 
 /// lỗi thì lùi lịch: chưa đến hạn thì không có trong danh sách; đến hạn thì có; thử lại xong đi tiếp `failed -> pending -> synced`
@@ -520,7 +731,7 @@ fn failed_rows_wait_until_due_and_can_then_be_synced() {
     let due = store.pending_sync(TimeMs(50_000), 10).expect("không lỗi");
     assert_eq!((due.len(), due[0].attempts), (1, 1));
     store
-        .mark_synced(&k, 1, TimeMs(50_100))
+        .mark_synced(&k, "fp", due[0].generation, TimeMs(50_100))
         .expect("failed -> synced đi qua pending");
     assert_eq!(sync_state(&store, &k), "synced");
 }
@@ -550,13 +761,13 @@ fn invalid_sync_transitions_and_unknown_rows_are_reported() {
     let store = store_with_terminals(false);
     apply(&store, vec![party(7, 1)], "c1");
     let k = person_key("T1", 7);
-    store.mark_synced(&k, 1, NOW).expect("không lỗi");
+    sync_everything(&store, "fp");
 
     let conflict = store
         .mark_sync_failed(&k, "x", SyncFailure::RetryAt(TimeMs(1)), NOW)
         .expect_err("synced -> failed bị cấm");
     let missing = store
-        .mark_synced(&person_key("T9", 9), 1, NOW)
+        .mark_synced(&person_key("T9", 9), "fp", 1, NOW)
         .expect_err("không có dòng");
 
     assert_eq!(conflict.kind(), ErrorKind::Conflict);
@@ -568,168 +779,49 @@ fn invalid_sync_transitions_and_unknown_rows_are_reported() {
     );
 }
 
-// ---- dựng lệnh xuống máy ------------------------------------------------------------------------
+// ---- ảnh mặt ------------------------------------------------------------------------------------
 
-fn row(record: SyncRecord, action: SyncAction) -> SyncRow {
-    SyncRow {
-        key: key("T1", record),
-        action,
-        desired_version: 1,
-        pushed_version: None,
-        attempts: 0,
-    }
-}
-
-/// người, thẻ: lệnh thêm hoặc xóa đúng mã
+/// ảnh mặt: chưa có thì `None` (không phải lỗi); có URL thì trả URL; có dữ liệu thì giữ nguyên từng byte
 #[test]
-fn command_for_builds_person_and_card_commands() {
-    let store = store_with_terminals(false);
-    let mut with_validity = person(7, PartyKind::Driver, PartyStatus::Active);
-    with_validity.valid_from = Some(TimeMs(1_000_000));
-    apply(
-        &store,
-        vec![party_with(with_validity, 1), card(70, 7, "0001", 1)],
-        "c1",
-    );
-
-    let person_upsert = store
-        .command_for(&row(SyncRecord::Person(PartyId(7)), SyncAction::Upsert))
-        .expect("không lỗi");
-    let person_delete = store
-        .command_for(&row(SyncRecord::Person(PartyId(7)), SyncAction::Delete))
-        .expect("không lỗi");
-    let card_upsert = store
-        .command_for(&row(SyncRecord::Card(CredentialId(70)), SyncAction::Upsert))
-        .expect("không lỗi");
-    let card_delete = store
-        .command_for(&row(SyncRecord::Card(CredentialId(70)), SyncAction::Delete))
-        .expect("không lỗi");
-
-    assert_eq!(
-        person_upsert,
-        Some(TerminalCommand::UpsertPerson {
-            employee_no: "p7".to_string(),
-            name: "Người 7".to_string(),
-            valid_from: Some(TimeMs(1_000_000)),
-            valid_to: None,
-        })
-    );
-    assert_eq!(
-        person_delete,
-        Some(TerminalCommand::DeletePerson {
-            employee_no: "p7".to_string()
-        })
-    );
-    assert_eq!(
-        card_upsert,
-        Some(TerminalCommand::UpsertCard {
-            employee_no: "p7".to_string(),
-            card_no: "0001".to_string()
-        })
-    );
-    assert_eq!(
-        card_delete,
-        Some(TerminalCommand::DeleteCard {
-            card_no: "0001".to_string()
-        })
-    );
-}
-
-/// mặt: chưa có ảnh thì chưa dựng được lệnh (không phải lỗi); có ảnh thì dựng; xóa thì không cần ảnh
-#[test]
-fn command_for_a_face_needs_its_image_only_for_upsert() {
+fn face_source_is_none_until_the_image_arrives_and_keeps_urls_and_bytes() {
     let store = store_with_terminals(false);
     apply(
         &store,
         vec![
             party(7, 1),
-            credential(71, 7, Method::Face, "p7", CredentialStatus::Active, 1),
+            face_credential(71, 7, CredentialStatus::Active, 1),
+            party(8, 1),
+            face_credential(72, 8, CredentialStatus::Active, 1),
         ],
         "c1",
     );
-    let face = SyncRecord::Face(CredentialId(71));
-
     assert_eq!(
-        store
-            .command_for(&row(face, SyncAction::Upsert))
-            .expect("không lỗi"),
+        store.face_source(CredentialId(71)).expect("không lỗi"),
         None,
         "chưa có ảnh"
     );
-    assert_eq!(
-        store
-            .command_for(&row(face, SyncAction::Delete))
-            .expect("không lỗi"),
-        Some(TerminalCommand::DeleteFace {
-            employee_no: "p7".to_string()
-        })
-    );
 
-    apply(
-        &store,
-        vec![Change::Face(FaceRecord {
-            credential_id: CredentialId(71),
-            source: FaceSource::Url("http://server/face/p7.jpg".to_string()),
-            version: 1,
-        })],
-        "c2",
-    );
-    assert_eq!(
-        store
-            .command_for(&row(face, SyncAction::Upsert))
-            .expect("không lỗi"),
-        Some(TerminalCommand::UpsertFace {
-            employee_no: "p7".to_string(),
-            image: FaceSource::Url("http://server/face/p7.jpg".to_string()),
-        })
-    );
-}
-
-/// ảnh dạng dữ liệu cũng giữ nguyên
-#[test]
-fn face_image_bytes_round_trip() {
-    let store = store_with_terminals(false);
     apply(
         &store,
         vec![
-            party(7, 1),
-            credential(71, 7, Method::Face, "p7", CredentialStatus::Active, 1),
+            face_image(71, "http://server/face/p7.jpg", 1),
+            Change::Face(FaceRecord {
+                credential_id: CredentialId(72),
+                source: FaceSource::Bytes(vec![0xFF, 0xD8, 0x00, 0x01]),
+                version: 1,
+            }),
         ],
-        "c1",
-    );
-    apply(
-        &store,
-        vec![Change::Face(FaceRecord {
-            credential_id: CredentialId(71),
-            source: FaceSource::Bytes(vec![0xFF, 0xD8, 0x00, 0x01]),
-            version: 1,
-        })],
         "c2",
     );
 
-    let command = store
-        .command_for(&row(SyncRecord::Face(CredentialId(71)), SyncAction::Upsert))
-        .expect("không lỗi");
-
     assert_eq!(
-        command,
-        Some(TerminalCommand::UpsertFace {
-            employee_no: "p7".to_string(),
-            image: FaceSource::Bytes(vec![0xFF, 0xD8, 0x00, 0x01]),
-        })
+        store.face_source(CredentialId(71)).expect("không lỗi"),
+        Some(FaceSource::Url("http://server/face/p7.jpg".to_string()))
     );
-}
-
-/// bản ghi không còn thì `NotFound`
-#[test]
-fn command_for_a_missing_record_is_not_found() {
-    let store = store_with_terminals(false);
-
-    let error = store
-        .command_for(&row(SyncRecord::Person(PartyId(404)), SyncAction::Upsert))
-        .expect_err("không có");
-
-    assert_eq!(error.kind(), ErrorKind::NotFound);
+    assert_eq!(
+        store.face_source(CredentialId(72)).expect("không lỗi"),
+        Some(FaceSource::Bytes(vec![0xFF, 0xD8, 0x00, 0x01]))
+    );
 }
 
 // ---- cấu hình trạm -----------------------------------------------------------------------------
@@ -964,12 +1056,7 @@ fn duplicate_terminal_address_is_skipped_without_blocking_the_batch() {
 fn a_person_deleted_on_the_server_is_removed_from_the_terminals() {
     let store = store_with_terminals(false);
     apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
-    // Giả lập đã đẩy xong xuống máy.
-    for row in pending(&store) {
-        store
-            .mark_synced(&row.key, row.desired_version, NOW)
-            .expect("đã đẩy");
-    }
+    sync_everything(&store, "fp"); // giả lập đã đẩy xong xuống máy
     assert!(pending(&store).is_empty());
 
     apply(
@@ -982,20 +1069,10 @@ fn a_person_deleted_on_the_server_is_removed_from_the_terminals() {
         "c2",
     );
 
-    let rows = pending(&store);
-    let action = |record: SyncRecord| {
-        rows.iter()
-            .find(|r| r.key.record == record)
-            .map(|r| r.action)
-    };
-    assert_eq!(
-        action(SyncRecord::Person(PartyId(1))),
-        Some(SyncAction::Delete)
-    );
-    assert_eq!(
-        action(SyncRecord::Card(CredentialId(10))),
-        Some(SyncAction::Delete)
-    );
+    assert_eq!(pending_parties(&store, "T1"), vec![1]);
+    let state = state_of(&store, 1);
+    assert_eq!(state.status, PartyStatus::Inactive);
+    assert!(state.cards.is_empty(), "thẻ đã thu hồi");
 
     // Làm lại không đổi gì (idempotent).
     let again = store
@@ -1012,6 +1089,27 @@ fn a_person_deleted_on_the_server_is_removed_from_the_terminals() {
         )
         .expect("áp lại");
     assert_eq!(again.applied, 0);
+}
+
+/// thẻ bị xóa trên server: thẻ thu hồi và người sở hữu phải được đẩy lại
+#[test]
+fn a_card_deleted_on_the_server_requeues_its_owner() {
+    let store = store_with_terminals(false);
+    apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
+    sync_everything(&store, "fp");
+
+    apply(
+        &store,
+        vec![Change::Gone {
+            kind: GoneKind::Credential,
+            cloud_id: "cc10".to_string(),
+            version: 1,
+        }],
+        "c2",
+    );
+
+    assert_eq!(pending_parties(&store, "T1"), vec![1]);
+    assert!(state_of(&store, 1).cards.is_empty());
 }
 
 /// trụ bị xóa trên server: gỡ khỏi cấu hình trạm cùng máy chấm công của nó
@@ -1032,43 +1130,4 @@ fn a_pump_deleted_on_the_server_is_removed_with_its_terminal() {
 
     assert_eq!(count_rows(&store, "pump"), 0);
     assert_eq!(count_rows(&store, "terminal"), 0);
-}
-
-/// bị cấm rồi bỏ cấm: thẻ phải được đẩy lại (máy đã xóa cả người lẫn thẻ lúc bị cấm)
-#[test]
-fn unblocking_a_person_requeues_their_card() {
-    let store = store_with_terminals(false);
-    apply(&store, vec![party(1, 1), card(10, 1, "C1", 1)], "c1");
-    for row in pending(&store) {
-        store
-            .mark_synced(&row.key, row.desired_version, NOW)
-            .expect("đã đẩy");
-    }
-
-    let blocked = person(1, PartyKind::Driver, PartyStatus::Blocked);
-    apply(&store, vec![party_with(blocked, 2)], "c2");
-    for row in pending(&store) {
-        store
-            .mark_synced(&row.key, row.desired_version, NOW)
-            .expect("đã gỡ khỏi máy");
-    }
-    assert!(pending(&store).is_empty());
-
-    apply(&store, vec![party(1, 3)], "c3");
-
-    let rows = pending(&store);
-    let action = |record: SyncRecord| {
-        rows.iter()
-            .find(|r| r.key.record == record)
-            .map(|r| r.action)
-    };
-    assert_eq!(
-        action(SyncRecord::Person(PartyId(1))),
-        Some(SyncAction::Upsert)
-    );
-    assert_eq!(
-        action(SyncRecord::Card(CredentialId(10))),
-        Some(SyncAction::Upsert),
-        "thẻ phải được thêm lại"
-    );
 }

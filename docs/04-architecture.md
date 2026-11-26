@@ -135,10 +135,18 @@ cài đặt trở lên (thật và giả để test) hoặc thiết bị có th�
 **Nhận diện và hợp lệ là hai việc riêng.** Máy chấm công chỉ báo *cách xác thực và mã số* (`Credential`), không
 báo vai trò. `Directory` (port, đọc dữ liệu cục bộ) trả `Person { kind: Driver | Vehicle, ... }`, đó là nơi
 duy nhất quyết định tài xế hay xe. `access-policy` (hàm thuần) nhận `Person` rồi trả `Accept` hoặc
-`Reject(lý do)` (`Unknown`, `WrongKind`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`, `NotAllowedHere`). Lượng xăng không
+`Reject(lý do)` (`Unknown`, `WrongKind`, `Blocked`, `Expired`, `NotYetValid`, `DirectoryError`). Lượng xăng không
 giới hạn nên không có luật hạn mức. Không đọc được dữ liệu thì từ chối. Thiết kế dữ liệu, outbox và auth log: `docs/07-local-data.md`.
 
 Trình tự: `Credential` → `Directory.resolve` → `access-policy.check` → `pairing-fsm` → `Authorize`.
+
+**Đồng bộ xuống máy chấm công: một người một thao tác.** Máy chấm công khóa thẻ theo số thẻ và mặt theo mã nhân viên, nên đẩy từng bản
+ghi theo chênh lệch phiên bản làm các lệnh "thêm" và "xóa" va nhau trên cùng một khóa (thu hồi thẻ rồi cấp lại đúng số thẻ, đổi ảnh mặt, cấm rồi bỏ cấm). Vì vậy
+đơn vị đồng bộ xuống một máy là **một người** (`terminal_sync` chỉ có dòng `kind = 'party'`; thẻ và mặt đi cùng người). `sync-planner` (hàm thuần) băm trạng thái mong muốn của
+người (từ DB cục bộ: hồ sơ, tập số thẻ đang hoạt động, mặt đang hoạt động) thành **dấu vân tay**; `edge-service` so với dấu vân tay đã đẩy thành công (`terminal_sync.pushed_fingerprint`):
+giống thì bỏ qua, khác thì đặt lại cả người theo chuỗi cố định (người hoạt động: `UpsertPerson`, `DeleteAllCards`, `UpsertCard` từng thẻ, `UpsertFace` hoặc `DeleteFace`; người bị cấm hoặc ngưng: `DeletePerson`).
+Chuỗi này không có lệnh xóa nào chạy sau lệnh thêm của cùng khóa. Thêm một kiểu nhận diện mới (ví dụ vân tay) chỉ cần đưa nó vào phần băm và thêm một bước vào chuỗi:
+xem `crates/domain/sync-planner/README.md` và `docs/07-local-data.md` mục 2.3.
 
 Từ khóa tìm đọc: "Hexagonal Architecture Cockburn", "Ports and Adapters", "Functional Core, Imperative Shell"
 (Gary Bernhardt), "Dependency Inversion Principle", "Clean Architecture Robert C. Martin".

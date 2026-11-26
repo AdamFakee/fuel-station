@@ -52,7 +52,7 @@ src/
 | `OutboxQueue` | lấy dòng đến hạn, đánh dấu đã gửi hoặc lỗi (`Failure`), gửi lại dòng `dead` | `&self` | 5 |
 | `CloudSink` | gửi `Envelope` đi; lỗi tạm thời thử lại, `Rejected` thì thôi | `&self` | 2 |
 | `MasterDataSource` | kéo `PullBatch` (thay đổi danh mục và cấu hình trạm) kể từ `Cursor` | `&self` | 4 |
-| `PartyRepo` | áp lô thay đổi trong một giao dịch, cursor, đọc cấu hình trạm, trạng thái đồng bộ xuống máy | `&self` | 5 |
+| `PartyRepo` | áp lô thay đổi trong một giao dịch, cursor, đọc cấu hình trạm, dòng đồng bộ xuống máy (mỗi dòng một người), trạng thái mong muốn của người | `&self` | 5 |
 | `TerminalAdmin` | thực hiện `TerminalCommand` (upsert hoặc xóa người, thẻ, mặt) trên một máy | `&self` | 5 |
 
 Tổng 39 test, đều đạt (`cargo test -p station-ports`).
@@ -71,8 +71,8 @@ Tổng 39 test, đều đạt (`cargo test -p station-ports`).
 
 - **Đồng bộ (`fn`), đã chốt** (xem `docs/05-project-structure.md` mục 4): `edge-service` chạy bằng thread. Đổi sang `async fn` thì chỉ sửa chữ ký, logic hợp đồng giữ nguyên,
   nhưng phải cho phép thư viện đi kèm trong `scripts/deps-rules.json`.
-- **Kiểu của port tách khỏi kiểu của FSM:** `DriverCommand`, `Prompt`, `SyncRecord`... có hình dạng giống `PumpCommand`, `PromptKind`, `Record` của `pump-fsm`, `sync-planner`
+- **Kiểu của port tách khỏi kiểu của FSM:** `DriverCommand`, `Prompt`... có hình dạng giống `PumpCommand`, `PromptKind` của `pump-fsm`
   theo ý đồ, vì port không được phụ thuộc domain. Nếu thấy trùng lặp phiền thì có thể đưa các enum dùng chung vào `station-core`.
 - **`SalesStore` có thêm `open_session` và `set_session_state`** so với README cũ: phiên đổ cần được lưu và có mã (`SessionId`) trước khi có giao dịch.
 - **Lô và cursor:** `PartyRepo::apply` chỉ dời cursor sau khi áp cả lô; bản ghi có `version` cũ hơn hoặc bằng bị bỏ qua (áp lại không hại).
-- **Chưa có vân tay** ở `TerminalCommand` và `SyncRecord` (cách đẩy mẫu vân tay qua ISAPI chưa kiểm chứng).
+- **Chưa có vân tay** ở `TerminalCommand` và trạng thái mong muốn `TerminalPerson` (cách đẩy mẫu vân tay qua ISAPI chưa kiểm chứng).

@@ -140,7 +140,6 @@ export function SyncNowButton({
                         <TableHead className="text-left">Mã</TableHead>
                         <TableHead className="text-left">Biển số</TableHead>
                         <TableHead className="text-left">Trạng thái</TableHead>
-                        <TableHead className="text-left">Được đổ ở trạm này</TableHead>
                         <TableHead className="text-left">Thẻ</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -150,7 +149,6 @@ export function SyncNowButton({
                           <TableCell className="font-mono text-xs">{v.code}</TableCell>
                           <TableCell className="font-medium">{v.plate}</TableCell>
                           <TableCell>{statusBadge(v.status)}</TableCell>
-                          <TableCell>{v.allowed_here ? 'Có' : 'Không'}</TableCell>
                           <TableCell className="text-xs text-muted-foreground">{credentials(v.credentials)}</TableCell>
                         </TableRow>
                       ))}

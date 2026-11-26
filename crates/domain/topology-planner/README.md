@@ -79,4 +79,4 @@ Bí mật: `never_includes_terminal_password_in_debug_output`.
 - **Host chỉ nhận IPv4 `a.b.c.d`**, không nhận tên miền hay IPv6, khớp "máy chấm công có IP tĩnh" trong LAN. Tự đọc bằng `parse_ipv4` vì kiểm tra
   ranh giới cấm `std::net` ở tầng thuần (dù chỉ để đọc chuỗi). Cần IPv6 thì nới luật đó rồi dùng `IpAddr`.
 - Trụ có `enabled = false` vẫn bị `validate` kiểm tra như trụ khác (cấu hình sai thì từ chối cả bản).
-- `PushFullCatalog` chỉ báo hiệu cho `edge-service` kích hoạt đồng bộ; việc chọn lệnh cụ thể là của `sync-planner` (máy mới thì `pushed` rỗng nên nhận toàn bộ).
+- `PushFullCatalog` chỉ báo hiệu cho `edge-service` kích hoạt đồng bộ; việc chọn người cần đẩy và chuỗi lệnh là của `sync-planner` (máy mới chưa có dấu vân tay nào nên nhận toàn bộ người).

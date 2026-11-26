@@ -19,7 +19,7 @@ use crate::convert::{
 
 /// Truy vấn: ưu tiên credential đang hiệu lực, rồi tới credential mới nhất.
 const RESOLVE_SQL: &str = "
-    SELECT p.id, p.kind, p.code, p.name, p.status, p.valid_from, p.valid_to, p.allowed_here,
+    SELECT p.id, p.kind, p.code, p.name, p.status, p.valid_from, p.valid_to,
            c.id, c.method, c.status
     FROM credential c
     JOIN party p ON p.id = c.party_id
@@ -36,7 +36,6 @@ struct RawRow {
     status: String,
     valid_from: Option<i64>,
     valid_to: Option<i64>,
-    allowed_here: bool,
     credential_id: i64,
     method: String,
     credential_status: String,
@@ -61,10 +60,9 @@ impl Directory for SqliteStore {
                 status: row.get(4)?,
                 valid_from: row.get(5)?,
                 valid_to: row.get(6)?,
-                allowed_here: row.get(7)?,
-                credential_id: row.get(8)?,
-                method: row.get(9)?,
-                credential_status: row.get(10)?,
+                credential_id: row.get(7)?,
+                method: row.get(8)?,
+                credential_status: row.get(9)?,
             }))
         })?;
         raw.map(into_resolved).transpose()
@@ -81,7 +79,6 @@ fn into_resolved(raw: RawRow) -> PortResult<Resolved> {
             status: party_status_from_text(&raw.status)?,
             valid_from: seconds_to_time(raw.valid_from)?,
             valid_to: seconds_to_time(raw.valid_to)?,
-            allowed_here: raw.allowed_here,
         },
         credential_id: CredentialId(raw.credential_id),
         method: method_from_text(&raw.method)?,

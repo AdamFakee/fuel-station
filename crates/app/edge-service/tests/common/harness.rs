@@ -92,7 +92,7 @@ pub fn unknown_card() -> Credential {
 
 // ---- dữ liệu server mẫu ------------------------------------------------------------------------------
 
-fn person(
+pub fn person(
     id: i64,
     kind: PartyKind,
     code: &str,
@@ -108,11 +108,10 @@ fn person(
         status,
         valid_from: None,
         valid_to,
-        allowed_here: true,
     }
 }
 
-fn party(person: Person) -> Change {
+pub fn party(person: Person) -> Change {
     Change::Party(PartyRecord {
         cloud_id: format!("party-{}", person.id.0),
         person,

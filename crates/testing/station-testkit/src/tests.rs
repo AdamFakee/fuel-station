@@ -168,3 +168,57 @@ fn fake_terminal_admin_records_and_simulates_failures() {
     assert!(!rejected.is_retryable());
     assert_eq!(admin.commands_for(&t1), vec![command]);
 }
+
+/// FakeTerminalAdmin giữ trạng thái máy như máy thật: thẻ khóa theo số thẻ (đổi chủ khi thêm lại), xóa người xóa luôn thẻ và mặt,
+/// thêm thẻ cho người chưa có bị từ chối, xóa hết thẻ không xóa người
+#[test]
+fn fake_terminal_admin_models_the_device_state() {
+    let admin = FakeTerminalAdmin::new();
+    let t1 = TerminalId::new("T1");
+    let person = |code: &str| TerminalCommand::UpsertPerson {
+        employee_no: code.to_string(),
+        name: code.to_string(),
+        valid_from: None,
+        valid_to: None,
+    };
+    let card = |code: &str, card_no: &str| TerminalCommand::UpsertCard {
+        employee_no: code.to_string(),
+        card_no: card_no.to_string(),
+    };
+
+    let early = admin
+        .apply(&t1, &card("A", "X"))
+        .expect_err("chưa có người");
+    admin.apply(&t1, &person("A")).expect("ok");
+    admin.apply(&t1, &person("B")).expect("ok");
+    admin.apply(&t1, &card("A", "X")).expect("ok");
+    admin
+        .apply(&t1, &card("B", "X"))
+        .expect("thẻ đã có thì đổi chủ");
+    admin.apply(&t1, &card("A", "Y")).expect("ok");
+
+    assert!(!early.is_retryable());
+    assert_eq!(admin.device(&t1).cards_of("B"), vec!["X".to_string()]);
+    assert_eq!(admin.device(&t1).cards_of("A"), vec!["Y".to_string()]);
+
+    admin
+        .apply(
+            &t1,
+            &TerminalCommand::DeleteAllCards {
+                employee_no: "A".to_string(),
+            },
+        )
+        .expect("ok");
+    assert!(admin.device(&t1).cards_of("A").is_empty());
+    assert_eq!(admin.device(&t1).people.len(), 2, "người còn nguyên");
+
+    admin
+        .apply(
+            &t1,
+            &TerminalCommand::DeletePerson {
+                employee_no: "B".to_string(),
+            },
+        )
+        .expect("ok");
+    assert!(admin.device(&t1).cards.is_empty(), "xóa người xóa luôn thẻ");
+}

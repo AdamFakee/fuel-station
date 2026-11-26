@@ -52,14 +52,17 @@ Nói chuyện ISAPI với máy chấm công Hikvision: nhận event, phát âm t
 | `DeletePerson` | `PUT /ISAPI/AccessControl/UserInfo/Delete?format=json` | 60 s |
 | `UpsertCard` | `PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json` | 15 s |
 | `DeleteCard` | `PUT /ISAPI/AccessControl/CardInfo/Delete?format=json` | 60 s |
+| `DeleteAllCards` | `PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json`, thân `{"CardInfo":{"employeeNo":"...","deleteCard":true}}` (không có `cardNo`): xóa HẾT thẻ của người, không xóa người (tài liệu A.40) | 60 s |
 | `UpsertFace` | `PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json` (multipart: `FaceDataRecord` JSON + `FaceImage` JPEG) | 60 s |
 | `DeleteFace` | `PUT /ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=1&faceLibType=blackFD` | 60 s |
 
 Phát âm thanh (kênh 1): `PUT .../TwoWayAudio/channels/1/open`, rồi `PUT .../audioData` (chunked, 160 byte mỗi 20 ms), rồi `PUT .../close`.
 
+`DeleteCard` chỉ còn công cụ dev dùng (gỡ tay); đồng bộ tự động của dịch vụ dùng `DeleteAllCards` rồi `UpsertCard` (xem `crates/domain/sync-planner/README.md`). **`DeleteAllCards` chưa thử trên máy thật**: tài liệu nói máy trả thành công dù người không tồn tại hoặc không có thẻ, nhưng `JSON_CardInfo` ghi `cardNo` là bắt buộc nên cần kiểm chứng bằng máy.
+
 Định dạng JSON lấy từ `docs/isapi/` (Person-Based Access Control: `JSON_UserInfo`, `JSON_CardInfo`, `JSON_UserInfoDelCond`, `JSON_CardInfoDelCond`, `JSON_DelFaceRecord`).
 
-## Test (49 test đạt, 2 cần thiết bị thật)
+## Test (57 test đạt, 2 cần thiết bị thật)
 
 Chia theo phần, mỗi phần một file trong `src/tests/`:
 
@@ -67,7 +70,7 @@ Chia theo phần, mỗi phần một file trong `src/tests/`:
 - `g711.rs` (4): mẫu PCM sang µ-law đúng giá trị chuẩn, độ dài bíp, khoảng lặng.
 - `event_mapper.rs` (8): thẻ, vân tay, mặt, `employeeNo` dạng số, bỏ sự kiện cửa, máy tự từ chối, thiếu mã số, JSON hỏng.
 - `alert_stream.rs` (9): tách multipart (kể cả ảnh có chuỗi giống dòng phân cách, thiếu `Content-Length`, luồng bị cắt), lọc ảnh và XML, loại trùng theo serial, sự kiện hỏng không dừng luồng, luồng nền tự nối lại và không phát lại sự kiện đã thấy.
-- `terminal_admin.rs` (10): JSON từng lệnh, hiệu lực theo giờ địa phương, multipart của mặt, xóa dùng PUT chờ 60 s, phân loại phản hồi, máy lạ, đổi giờ địa phương (năm nhuận, qua nửa đêm).
+- `terminal_admin.rs` (11): JSON từng lệnh (kể cả xóa hết thẻ: `deleteCard: true`, không có `cardNo`), hiệu lực theo giờ địa phương, multipart của mặt, xóa dùng PUT chờ 60 s, phân loại phản hồi, máy lạ, đổi giờ địa phương (năm nhuận, qua nửa đêm).
 - `announcer.rs` (7): thứ tự mở, gửi, đóng; khung 160 byte mỗi 20 ms; luôn đóng kênh khi gửi lỗi; mở bị từ chối thì dừng; mỗi thông báo một âm riêng.
 - `pacing.rs` (4): mốc `0, 20, 40 ms`, đủ dữ liệu theo thứ tự, bộ đệm nhỏ không mất byte.
 

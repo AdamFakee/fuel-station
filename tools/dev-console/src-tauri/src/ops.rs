@@ -383,18 +383,15 @@ pub fn sync_local(path: &str) -> Result<Value, String> {
                 (SELECT COUNT(*) FROM fuel_session WHERE state IN ('paired','unlocking','ready','pumping')) AS active_sessions",
         &[since_param],
     )?;
-    // Trạng thái của từng người trên TỪNG máy chấm công: gộp hồ sơ, thẻ và khuôn mặt của người đó trên máy đó
-    // (lỗi nặng nhất thắng: failed/dead > pending > synced).
+    // Trạng thái của từng người trên TỪNG máy chấm công. Đơn vị đồng bộ là người (mỗi cặp máy và người một dòng `kind = 'party'`, gồm cả hồ sơ, thẻ, khuôn mặt),
+    // nên `done` là 1 khi người đó đã lên máy và `total` luôn là 1; `rank`: failed/dead > pending > synced.
     let per_terminal = query_rows(
         &conn,
-        "SELECT x.party_id, x.terminal_id,
-                MAX(CASE WHEN x.state IN ('failed','dead') THEN 3 WHEN x.state = 'pending' THEN 2 ELSE 1 END) AS rank,
-                SUM(CASE WHEN x.state = 'synced' THEN 1 ELSE 0 END) AS done, COUNT(*) AS total
-         FROM (SELECT s.ref_id AS party_id, s.terminal_id, s.state FROM terminal_sync s WHERE s.kind = 'party'
-               UNION ALL
-               SELECT c.party_id, s.terminal_id, s.state FROM terminal_sync s JOIN credential c ON s.kind = 'credential' AND c.id = s.ref_id) x
-         GROUP BY x.party_id, x.terminal_id
-         ORDER BY x.terminal_id",
+        "SELECT s.ref_id AS party_id, s.terminal_id,
+                CASE WHEN s.state IN ('failed','dead') THEN 3 WHEN s.state = 'pending' THEN 2 ELSE 1 END AS rank,
+                CASE WHEN s.state = 'synced' THEN 1 ELSE 0 END AS done, 1 AS total
+         FROM terminal_sync s WHERE s.kind = 'party'
+         ORDER BY s.terminal_id",
         &[],
     )?;
     let mut people = query_rows(
@@ -444,31 +441,32 @@ pub fn sync_local(path: &str) -> Result<Value, String> {
     }))
 }
 
-/// Chi tiết đẩy xuống máy chấm công của MỘT người hoặc xe: từng máy, bản của người và từng thẻ/mặt, đã đẩy hay còn chờ, lỗi gì.
+/// Chi tiết đẩy xuống máy chấm công của MỘT người hoặc xe: từng máy, đã đẩy hay còn chờ, dấu vân tay đã đẩy, lỗi gì.
+/// Mỗi máy một dòng (đơn vị đồng bộ là người: hồ sơ, thẻ, khuôn mặt đi chung trong một lần đẩy). `pushed_version`/`desired_version` là "thế hệ" của dòng
+/// (tăng mỗi lần người hoặc thẻ, mặt của người đổi); `pushed_fingerprint` trống nghĩa là máy chưa nhận đủ hoặc cần đẩy lại.
 pub fn person_sync(path: &str, party_id: i64) -> Result<Vec<Value>, String> {
     let conn = open_db(path)?;
     query_rows(
         &conn,
         "SELECT s.terminal_id, t.pump_id, s.kind, s.ref_id, s.state, s.desired_version, s.pushed_version, s.attempts, s.last_error, s.updated_at,
-                CASE s.kind WHEN 'credential' THEN (SELECT c.method || ' ' || c.external_id FROM credential c WHERE c.id = s.ref_id) ELSE 'hồ sơ' END AS what
+                s.pushed_fingerprint, 'Người (hồ sơ, thẻ, khuôn mặt)' AS what
          FROM terminal_sync s JOIN terminal t ON t.id = s.terminal_id
-         WHERE (s.kind = 'party' AND s.ref_id = ?1)
-            OR (s.kind = 'credential' AND s.ref_id IN (SELECT id FROM credential WHERE party_id = ?1))
-         ORDER BY t.pump_id, s.kind DESC, s.ref_id",
+         WHERE s.kind = 'party' AND s.ref_id = ?1
+         ORDER BY t.pump_id",
         &[&party_id],
     )
 }
 
-/// Đẩy lại xuống máy chấm công ngay (thủ công, kể cả dòng đã đẩy rồi): về `pending`, coi như chưa đẩy lần nào, đến hạn ngay. `party_id` rỗng là tất cả. Trả số dòng đã đổi.
+/// Đẩy lại xuống máy chấm công ngay (thủ công, kể cả dòng đã đẩy rồi): về `pending`, bỏ dấu vân tay đã đẩy (coi như máy chưa nhận gì nên dịch vụ đẩy ĐỦ chuỗi lệnh
+/// của người đó, dù trạng thái mong muốn không đổi), đến hạn ngay. `party_id` rỗng là tất cả. Trả số dòng đã đổi.
 pub fn terminal_sync_retry(path: &str, party_id: Option<i64>) -> Result<usize, String> {
     let conn = rusqlite::Connection::open(path).map_err(|e| format!("không mở được {path}: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
     let now = i64::try_from(now_ms()).unwrap_or(0);
     conn.execute(
-        "UPDATE terminal_sync SET state = 'pending', next_attempt_at = ?1, attempts = 0, pushed_version = 0, last_error = NULL
-         WHERE state IN ('pending','failed','dead','synced')
-           AND (?2 IS NULL OR (kind = 'party' AND ref_id = ?2)
-                OR (kind = 'credential' AND ref_id IN (SELECT id FROM credential WHERE party_id = ?2)))",
+        "UPDATE terminal_sync SET state = 'pending', next_attempt_at = ?1, attempts = 0, pushed_version = 0, pushed_fingerprint = NULL, last_error = NULL
+         WHERE kind = 'party' AND state IN ('pending','failed','dead','synced')
+           AND (?2 IS NULL OR ref_id = ?2)",
         rusqlite::params![now, party_id],
     )
     .map_err(|e| e.to_string())
@@ -489,7 +487,7 @@ pub fn remove_party_from_terminals(path: &str, party_id: i64) -> Result<Vec<Step
             &conn,
             "SELECT DISTINCT t.id, t.host, t.port, t.https, t.username, t.password, t.version FROM terminal t
              JOIN terminal_sync s ON s.terminal_id = t.id
-             WHERE (s.kind = 'party' AND s.ref_id = ?1) OR (s.kind = 'credential' AND s.ref_id IN (SELECT id FROM credential WHERE party_id = ?1))",
+             WHERE s.kind = 'party' AND s.ref_id = ?1",
             &[&party_id],
         )?;
         if rows.is_empty() {
@@ -527,7 +525,7 @@ pub fn remove_party_from_terminals(path: &str, party_id: i64) -> Result<Vec<Step
         if outcomes.iter().filter(|o| o.terminal == terminal.id).all(|o| o.ok) {
             conn.execute(
                 "DELETE FROM terminal_sync WHERE terminal_id = ?1
-                   AND ((kind = 'party' AND ref_id = ?2) OR (kind = 'credential' AND ref_id IN (SELECT id FROM credential WHERE party_id = ?2)))",
+                   AND kind = 'party' AND ref_id = ?2",
                 rusqlite::params![terminal.id, party_id],
             )
             .map_err(|e| e.to_string())?;
@@ -923,6 +921,110 @@ mod discover_tests {
         assert_eq!(found.edge_conf.as_deref(), conf.to_str());
         assert_eq!(found.db.as_deref(), data.join("edge.db").to_str());
         assert_eq!(found.source.as_deref(), Some("tham số --conf"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    /// DB tạm có đủ schema của dịch vụ (đúng các migration của adapter-sqlite) và dữ liệu mẫu: 1 trụ, 2 máy, 2 người.
+    fn temp_db(name: &str) -> (std::path::PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("dc-sync-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("edge.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0001_init.sql"),
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0002_face_image.sql"),
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0003_party_allowed_here.sql"),
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0004_sensor_identity.sql"),
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0005_drop_party_allowed_here.sql"),
+            include_str!("../../../../crates/adapters/adapter-sqlite/migrations/0006_sync_by_person.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO pump(id, name, updated_at) VALUES (1, 'Trụ 1', 0), (2, 'Trụ 2', 0);
+             INSERT INTO terminal(id, pump_id, host, port, https, username, password, updated_at) VALUES
+               ('T1', 1, '192.168.1.1', 80, 0, 'a', 'b', 0), ('T2', 2, '192.168.1.2', 80, 0, 'a', 'b', 0);
+             INSERT INTO party(id, code, kind, name, status, created_at, updated_at, version) VALUES
+               (1, 'p1', 'driver', 'Một', 'active', 0, 0, 1), (2, 'p2', 'driver', 'Hai', 'active', 0, 0, 1);
+             INSERT INTO terminal_sync(terminal_id, kind, ref_id, desired_version, pushed_version, state, next_attempt_at, updated_at, pushed_fingerprint) VALUES
+               ('T1', 'party', 1, 2, 2, 'synced', 0, 0, 'aaaa'), ('T1', 'party', 2, 1, 1, 'synced', 0, 0, 'bbbb'),
+               ('T2', 'party', 1, 2, 2, 'synced', 0, 0, 'aaaa'), ('T2', 'party', 2, 1, 0, 'pending', 0, 0, NULL);",
+        )
+        .unwrap();
+        (dir, path.to_string_lossy().into_owned())
+    }
+
+    /// "Đẩy tất cả": mọi dòng người về pending, dấu vân tay đã đẩy trống (dịch vụ đẩy lại ĐỦ chuỗi lệnh dù trạng thái mong muốn không đổi)
+    #[test]
+    fn push_all_requeues_every_person_and_forgets_the_pushed_fingerprint() {
+        let (dir, db) = temp_db("all");
+
+        let changed = terminal_sync_retry(&db, None).unwrap();
+
+        let conn = open_db(&db).unwrap();
+        let rows = query_rows(&conn, "SELECT state, pushed_fingerprint, pushed_version FROM terminal_sync", &[]).unwrap();
+        assert_eq!(changed, 4);
+        assert!(rows.iter().all(|r| r["state"] == "pending" && r["pushed_fingerprint"].is_null() && r["pushed_version"] == 0), "{rows:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// đẩy lại cho một người: chỉ dòng của người đó (trên mọi máy)
+    #[test]
+    fn push_one_person_requeues_only_that_person() {
+        let (dir, db) = temp_db("one");
+
+        let changed = terminal_sync_retry(&db, Some(1)).unwrap();
+
+        let conn = open_db(&db).unwrap();
+        let rows = query_rows(&conn, "SELECT ref_id, state FROM terminal_sync WHERE state = 'synced'", &[]).unwrap();
+        assert_eq!(changed, 2, "người 1 trên hai máy");
+        assert_eq!(rows.len(), 1, "người 2 trên T1 vẫn synced: {rows:?}");
+        assert_eq!(rows[0]["ref_id"], 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// chi tiết của một người: mỗi máy đúng một dòng (hồ sơ, thẻ, mặt đi chung), kèm dấu vân tay đã đẩy
+    #[test]
+    fn person_sync_has_one_row_per_terminal_with_the_pushed_fingerprint() {
+        let (dir, db) = temp_db("detail");
+
+        let rows = person_sync(&db, 2).unwrap();
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["terminal_id"], "T1");
+        assert_eq!(rows[0]["pushed_fingerprint"], "bbbb");
+        assert!(rows[1]["pushed_fingerprint"].is_null(), "T2 chưa nhận người 2");
+        assert!(rows.iter().all(|r| r["kind"] == "party"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// bảng người: mỗi người một ô cho mỗi máy; synced / pending đúng với dòng đồng bộ
+    #[test]
+    fn people_table_shows_one_cell_per_terminal() {
+        let (dir, db) = temp_db("people");
+
+        let overview = sync_local(&db).unwrap();
+
+        let people = overview["people"].as_array().unwrap();
+        let cells = |code: &str| -> Vec<(String, String)> {
+            people
+                .iter()
+                .find(|p| p["code"] == code)
+                .unwrap()["terminals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| (t["terminal_id"].as_str().unwrap().to_string(), t["state"].as_str().unwrap().to_string()))
+                .collect()
+        };
+        assert_eq!(cells("p1"), vec![("T1".to_string(), "synced".to_string()), ("T2".to_string(), "synced".to_string())]);
+        assert_eq!(cells("p2"), vec![("T1".to_string(), "synced".to_string()), ("T2".to_string(), "pending".to_string())]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

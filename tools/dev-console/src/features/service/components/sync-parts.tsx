@@ -161,7 +161,8 @@ export function DeviceCardView({ device, serviceRunning, dbPath }: { device: Dev
   );
 }
 
-const QUEUE_KIND: Record<string, string> = { party: 'Hồ sơ', credential: 'Thẻ và khuôn mặt' };
+// Đơn vị đồng bộ xuống máy là một NGƯỜI (hồ sơ, thẻ, khuôn mặt đẩy chung một lần), nên chỉ còn dòng kind = 'party'.
+const QUEUE_KIND: Record<string, string> = { party: 'Người (hồ sơ, thẻ, khuôn mặt)' };
 const QUEUE_STATE: Record<string, { tone: StatusTone; label: string }> = {
   synced: { tone: 'success', label: 'đã lên máy' },
   pending: { tone: 'warning', label: 'đang chờ' },
@@ -423,7 +424,7 @@ const SYNC_STATE: Record<string, { tone: StatusTone; label: string }> = {
 /** Phân biệt đẩy mới (chưa lần nào) với sửa rồi đẩy lại (đã đẩy bản cũ). */
 function syncLabel(row: TerminalSyncRow): { tone: StatusTone; label: string } {
   if (row.state === 'pending') {
-    return row.pushed_version === 0 ? { tone: 'warning', label: 'Mới, chưa đẩy' } : { tone: 'warning', label: 'Đã sửa, chờ đẩy lại' };
+    return row.pushed_fingerprint === null ? { tone: 'warning', label: 'Mới, chưa đẩy' } : { tone: 'warning', label: 'Đã sửa, chờ đẩy lại' };
   }
   return SYNC_STATE[row.state];
 }
@@ -468,7 +469,7 @@ function PersonSyncDialog({ person, dbPath, onClose, onChanged }: { person: Loca
               <TableHead>Trụ</TableHead>
               <TableHead>Nội dung</TableHead>
               <TableHead>Trạng thái</TableHead>
-              <TableHead>Bản</TableHead>
+              <TableHead>Dấu vân tay đã đẩy</TableHead>
               <TableHead>Lỗi</TableHead>
             </TableRow>
           </TableHeader>
@@ -489,8 +490,8 @@ function PersonSyncDialog({ person, dbPath, onClose, onChanged }: { person: Loca
                   <TableCell>
                     <StatusBadge tone={v.tone}>{v.label}</StatusBadge>
                   </TableCell>
-                  <TableCell className="text-xs tabular-nums">
-                    {r.pushed_version}/{r.desired_version}
+                  <TableCell className="font-mono text-xs tabular-nums" title="Dấu vân tay của trạng thái đã đẩy thành công (hồ sơ, thẻ, khuôn mặt); trống là máy chưa nhận đủ">
+                    {r.pushed_fingerprint ?? '—'}
                   </TableCell>
                   <TableCell className="max-w-[18rem] truncate text-xs text-muted-foreground" title={r.last_error ?? ''}>
                     {r.last_error ? `${r.last_error} (thử ${r.attempts} lần)` : ''}
@@ -516,7 +517,7 @@ function PersonSyncDialog({ person, dbPath, onClose, onChanged }: { person: Loca
 /** Ô trạng thái của một người trên một máy chấm công (một trụ). */
 function TerminalCell({ cell, reachable }: { cell?: LocalPerson['terminals'][number]; reachable: boolean }) {
   if (!cell) return <span className="text-xs text-muted-foreground">—</span>;
-  const hint = `Đã có ${cell.done}/${cell.total} mục (hồ sơ, thẻ, khuôn mặt) trên máy chấm công này`;
+  const hint = cell.done === cell.total ? 'Người này (hồ sơ, thẻ, khuôn mặt) đã lên máy chấm công này' : 'Người này chưa lên đủ máy chấm công này (hồ sơ, thẻ, khuôn mặt đẩy chung một lần)';
   const badge = (tone: 'success' | 'danger' | 'warning' | 'neutral', label: string) => (
     <span title={hint}>
       <StatusBadge tone={tone}>{label}</StatusBadge>

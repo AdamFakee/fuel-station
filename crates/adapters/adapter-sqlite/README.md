@@ -38,12 +38,13 @@ Cài các port lưu trữ bằng SQLite: Directory, SalesStore, AuditLog, Outbox
 | `sales_store` | `SalesStore`: phiên đổ, giao dịch bơm, outbox, trong MỘT giao dịch. |
 | `audit_log` | `AuditLog`: chỉ thêm, loại trùng theo (máy, số thứ tự sự kiện). |
 | `outbox_queue` | `OutboxQueue`: lấy dòng đến hạn, lùi lịch, `dead`, gửi lại. |
-| `party_repo` | `PartyRepo`: áp lô thay đổi, cursor, cấu hình trạm, dòng đồng bộ xuống máy, dựng lệnh. |
+| `party_repo` | `PartyRepo`: áp lô thay đổi, cursor, cấu hình trạm, dòng đồng bộ xuống máy (mỗi dòng một người), trạng thái mong muốn của người. |
 
 ## Migration
 
 - `migrations/0001_init.sql`: schema chính (chép từ `docs/07-local-data.md`).
 - `migrations/0002_face_image.sql`: bảng `face_image` (ảnh mặt do server cấp: URL hoặc dữ liệu), vì schema đầu chưa có chỗ lưu.
+- `migrations/0006_sync_by_person.sql`: đồng bộ xuống máy theo từng NGƯỜI: thêm cột `terminal_sync.pushed_fingerprint`, xóa dòng `kind = 'credential'`, đặt mọi dòng người về `pending` với dấu vân tay trống để chu kỳ đầu sau nâng cấp tự đẩy lại toàn bộ người xuống máy (sửa các máy đang lệch).
 
 ## Luật quan trọng của từng port
 
@@ -56,19 +57,22 @@ Cài các port lưu trữ bằng SQLite: Directory, SalesStore, AuditLog, Outbox
 - **PartyRepo:**
   - `apply` là một giao dịch: ghi danh mục, đặt dòng `terminal_sync` về `pending`, dời cursor; lỗi thì không ghi gì và cursor không dời.
   - Chỉ áp bản có `version` lớn hơn; `version` từ server phải từ 1 (0 nghĩa là "chưa từng đẩy").
-  - Hành động đồng bộ suy ra từ trạng thái: người `active` thì `Upsert`, `blocked` hoặc `inactive` thì `Delete`; credential `Upsert` chỉ khi **cả credential lẫn chủ của nó** còn hoạt động,
-    ngược lại là `Delete` (máy đòi có người trước rồi mới nhận thẻ và mặt, nên không đẩy thẻ của người không được đẩy).
-  - Máy chấm công mới nhận TOÀN BỘ danh mục hiện có.
+  - **Đơn vị đồng bộ là người:** `terminal_sync` chỉ có dòng `kind = 'party'` (một dòng cho mỗi cặp máy và người); thẻ và mặt không có dòng riêng. Người hoặc
+    credential (thẻ, mặt, ảnh mặt) của người đổi, kể cả credential đổi chủ (cả hai người), thì dòng của người đó trên MỌI máy về `pending`. Credential vân tay chưa đồng bộ nên không làm ai về `pending`.
+  - `person_state` dựng trạng thái MONG MUỐN của người từ danh mục cục bộ (`station_core::TerminalPerson`: hồ sơ, các số thẻ đang hoạt động, mặt mới nhất đang hoạt động kèm phiên bản ảnh);
+    `sync-planner` băm nó thành dấu vân tay. `mark_synced` ghi dấu vân tay đã đẩy vào `pushed_fingerprint`; `forget_pushed` bỏ nó trước khi gửi lệnh đầu của một lần đẩy (lần đẩy dở không được để dấu vân tay cũ làm "máy đã đúng").
+  - `desired_version` là "thế hệ" của dòng (tăng 1 mỗi lần đổi), `pushed_version` là thế hệ đã đẩy; `mark_synced` chỉ đưa dòng về `synced` khi thế hệ đã đẩy không thấp hơn, nên người đổi tiếp trong lúc đẩy vẫn `pending`.
+  - Máy chấm công mới nhận dòng cho TOÀN BỘ người hiện có (chưa có dấu vân tay nên đẩy đủ).
   - Người phải đứng trước credential của họ trong lô.
-  - `command_for` dựng `TerminalCommand` từ dòng đồng bộ (mặt chưa có ảnh thì `Ok(None)`).
+  - `face_source` trả ảnh của một mặt (chưa có ảnh thì `Ok(None)`).
   - Đường chuyển trạng thái `terminal_sync` đi đúng trigger: `failed -> pending -> synced`, `pending -> failed -> dead`.
 
-## Test (56 test đạt, 1 còn `#[ignore]`)
+## Test (68 test đạt, 1 còn `#[ignore]`)
 
-`src/tests.rs` (chung: migration, ràng buộc schema, Directory, AuditLog, OutboxQueue) cùng hai file riêng cho dễ theo dõi:
+`src/tests.rs` (chung: migration kể cả nâng cấp DB cũ có dữ liệu lên bản 6, ràng buộc schema, Directory, AuditLog, OutboxQueue) cùng hai file riêng cho dễ theo dõi:
 
 - `src/tests/sales_store.rs` (11 test): phiên, chuyển trạng thái, giờ và lịch sử, giao dịch nguyên tử, trùng, một giao dịch mỗi phiên, outbox.
-- `src/tests/party_repo.rs` (25 test): áp lô và cursor, bản cũ, hoàn tác khi lỗi, hành động xóa (kể cả thẻ của người bị cấm), máy mới, trạng thái đồng bộ, dựng lệnh, cấu hình trạm, ràng buộc trụ.
+- `src/tests/party_repo.rs` (31 test): áp lô và cursor, bản cũ, hoàn tác khi lỗi, mỗi người một dòng đồng bộ, trạng thái mong muốn của người (thẻ, mặt, ảnh, thu hồi, cấp lại, chuyển thẻ), đổi gì thì ai phải đẩy lại, máy mới, trạng thái đồng bộ và dấu vân tay đã đẩy, ảnh mặt, cấu hình trạm, ràng buộc trụ.
 
 Còn `#[ignore]`: `passes_directory_contract_suite` (chờ `station-testkit` có bộ test hợp đồng).
 
@@ -76,5 +80,5 @@ Còn `#[ignore]`: `passes_directory_contract_suite` (chờ `station-testkit` có
 
 - Dùng SQLite trong bộ nhớ (`:memory:`) để test nhanh, không cần phần cứng.
 - Một kết nối sau `Mutex` là đủ cho vài trụ và đơn giản; cần đọc song song nhiều thì đổi sang pool sau.
-- Vân tay chưa đồng bộ xuống máy (cách đẩy qua ISAPI chưa kiểm chứng): credential `fingerprint` được lưu nhưng không sinh dòng `terminal_sync`.
+- Vân tay chưa đồng bộ xuống máy (cách đẩy qua ISAPI chưa kiểm chứng): credential `fingerprint` được lưu nhưng không vào trạng thái mong muốn của người và không đặt dòng `terminal_sync` nào về `pending`.
 - Mật khẩu máy chấm công lưu nguyên văn ở `terminal.password` (server gửi kèm, mạng LAN), trong code luôn là `Secret` và view `station_config` không có cột mật khẩu.

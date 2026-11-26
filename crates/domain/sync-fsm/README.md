@@ -47,7 +47,7 @@ Vỏ ngoài (`edge-service`) làm gì khi nhận Effect:
 | Effect | Việc của vỏ ngoài | Báo lại |
 |---|---|---|
 | `Pull` | đọc `sync_cursor`, gọi cloud, áp thay đổi vào DB trong một giao dịch, dời con trỏ | `Pulled` hoặc `PullFailed` |
-| `Push` | đọc `terminal_sync` còn việc, gọi `sync-planner::plan`, gửi lệnh xuống máy, ghi `pushed_version` | `Applied` hoặc `ApplyFailed` |
+| `Push` | đọc `terminal_sync` còn việc (mỗi dòng một người), tính dấu vân tay bằng `sync-planner`, gửi chuỗi lệnh của người đó xuống máy, ghi `pushed_fingerprint` | `Applied` hoặc `ApplyFailed` |
 | `RecordSynced` | ghi log, số liệu | không |
 | `ScheduleRetry` | ghi log, cập nhật `attempts` và `next_attempt_at` | không |
 | `GiveUp` | cảnh báo người vận hành (`terminal_sync.state = dead`) | không |
@@ -55,7 +55,7 @@ Vỏ ngoài (`edge-service`) làm gì khi nhận Effect:
 ## Quyết định thiết kế
 
 - **Máy không mang dữ liệu**, chỉ điều phối các bước: không có `Pulled(changes)` hay `Planned(ops)` như README cũ. Thay đổi kéo về đã nằm trong
-  DB, lệnh đẩy do `sync-planner` tính từ DB. Nhờ vậy crate này không phụ thuộc `sync-planner`, và không có hai nơi cùng giữ dữ liệu.
+  DB, lệnh đẩy do `sync-planner` tính từ DB (trạng thái mong muốn của từng người). Nhờ vậy crate này không phụ thuộc `sync-planner`, và không có hai nơi cùng giữ dữ liệu.
 - **Luôn đi qua `Push` sau `Pull`**, kể cả khi lần kéo không có gì mới: máy chấm công mới thêm hoặc dòng `terminal_sync` còn tồn vẫn cần đẩy.
   Không có việc gì thì vỏ ngoài báo `Applied` ngay.
 - **Thử lại đúng bước đã lỗi** (`Failed { stage }`): kéo lỗi (chưa có mạng) thì kéo lại, đẩy lỗi thì không kéo lại.

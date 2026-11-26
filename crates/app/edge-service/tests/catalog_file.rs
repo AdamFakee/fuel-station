@@ -49,7 +49,6 @@ fn person(
         status: PersonStatus::Active,
         valid_from: None,
         valid_to: None,
-        allowed_here: true,
         version: 1,
         credentials,
     }

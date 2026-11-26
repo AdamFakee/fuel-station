@@ -35,7 +35,7 @@ Chương trình chạy trên mini server: nối adapter vào port, điều phố
 main ── đọc cấu hình, mở DB, dựng Ports + RealDevices, EdgeService::run ── Ctrl+C ──> shutdown (khóa các trụ)
 
 EdgeService::step()  (mỗi 500 ms)
- ├─ SyncRunner.tick        sync-fsm: Pull (MasterDataSource -> PartyRepo.apply) rồi Push (sync-planner -> TerminalAdmin)
+ ├─ SyncRunner.tick        sync-fsm: Pull (MasterDataSource -> PartyRepo.apply) rồi Push (dấu vân tay từng người, sync-planner -> TerminalAdmin)
  ├─ Supervisor.reconcile   PartyRepo.station_config -> topology-planner (validate, plan) -> bật, dừng, nối lại trụ
  ├─ OutboxRelay.run_once   OutboxQueue.due -> CloudSink.publish -> mark_sent / mark_failed
  └─ (chế độ inline) Supervisor.step_pumps

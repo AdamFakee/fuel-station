@@ -6,6 +6,7 @@
 //! | `DeletePerson` | `PUT /ISAPI/AccessControl/UserInfo/Delete?format=json` |
 //! | `UpsertCard` | `PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json` |
 //! | `DeleteCard` | `PUT /ISAPI/AccessControl/CardInfo/Delete?format=json` |
+//! | `DeleteAllCards` | `PUT /ISAPI/AccessControl/CardInfo/SetUp?format=json`, thân `{"CardInfo":{"employeeNo":...,"deleteCard":true}}` (xóa hết thẻ của người, không xóa người) |
 //! | `UpsertFace` | `PUT /ISAPI/Intelligent/FDLib/FDSetUp?format=json` (multipart: JSON + ảnh) |
 //! | `DeleteFace` | `PUT /ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=1&faceLibType=blackFD` |
 //!
@@ -191,6 +192,13 @@ impl HikvisionTerminalAdmin {
                 &json!({ "CardInfoDelCond": { "CardNoList": [{ "cardNo": card_no }] } }),
                 DELETE_TIMEOUT,
             )),
+            // Xóa HẾT thẻ của một người (tài liệu ISAPI Person-Based Access Control, A.40): đặt `employeeNo` và `deleteCard: true`, KHÔNG đặt `cardNo`.
+            // Máy trả thành công dù người không tồn tại hoặc không có thẻ; chỉ xóa thẻ, không xóa người.
+            TerminalCommand::DeleteAllCards { employee_no } => Ok(json_put(
+                "/ISAPI/AccessControl/CardInfo/SetUp?format=json",
+                &json!({ "CardInfo": { "employeeNo": employee_no, "deleteCard": true } }),
+                DELETE_TIMEOUT,
+            )),
             TerminalCommand::UpsertFace { employee_no, image } => {
                 let jpeg = self.images.fetch(image)?;
                 Ok(HttpRequest {
@@ -303,6 +311,13 @@ fn face_multipart(employee_no: &str, jpeg: &[u8]) -> Body {
     }
 }
 
+/// Diễn giải mã lỗi của máy (`subStatusCode`) cho người vận hành. Chỉ liệt kê mã đã gặp trên máy thật.
+fn rejection_hint(sub_status: &str) -> Option<&'static str> {
+    (sub_status == "SubpicAnalysisModelingError").then_some(
+        "máy không dựng được khuôn mặt từ ảnh (không có mặt hoặc mặt không rõ), cần đổi ảnh khác trên admin",
+    )
+}
+
 /// Phân loại phản hồi: HTTP 5xx tạm thời, 4xx bị từ chối; HTTP 200 mà `statusCode` khác 1 cũng là từ chối.
 fn check_response(command: &TerminalCommand, response: &HttpResponse) -> PortResult<()> {
     match response.status {
@@ -310,6 +325,14 @@ fn check_response(command: &TerminalCommand, response: &HttpResponse) -> PortRes
         500..=599 => {
             return Err(PortError::unavailable(format!(
                 "máy chấm công lỗi {} khi thực hiện {command:?}",
+                response.status
+            )));
+        }
+        // Sai hoặc bị khoá mật khẩu: lỗi của CẢ MÁY, không phải của lệnh. Người gọi phải dừng với máy này; gửi tiếp
+        // từng lệnh sẽ làm máy khoá tài khoản (Hikvision khoá sau vài lần đăng nhập sai).
+        401 | 403 => {
+            return Err(PortError::unauthorized(format!(
+                "máy chấm công từ chối tài khoản (HTTP {}) khi thực hiện {command:?}",
                 response.status
             )));
         }
@@ -323,7 +346,8 @@ fn check_response(command: &TerminalCommand, response: &HttpResponse) -> PortRes
                         .and_then(Value::as_str)?
                         .to_string();
                     let msg = body.get("errorMsg").and_then(Value::as_str).unwrap_or("");
-                    Some(format!(" ({sub}: {msg})"))
+                    let hint = rejection_hint(&sub).map_or_else(String::new, |h| format!(": {h}"));
+                    Some(format!(" ({sub}: {msg}){hint}"))
                 })
                 .unwrap_or_default();
             return Err(PortError::rejected(format!(

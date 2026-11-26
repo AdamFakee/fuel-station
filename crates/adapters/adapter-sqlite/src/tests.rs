@@ -80,8 +80,102 @@ fn migration_applies_cleanly_on_empty_database() {
         })
         .expect("đếm bảng");
 
-    assert_eq!(version, 4);
+    assert_eq!(version, 6);
     assert_eq!(tables, 4);
+}
+
+/// nâng cấp từ DB cũ (phiên bản 5, đồng bộ theo từng bản ghi) có dữ liệu: dòng đồng bộ của thẻ và mặt bị xóa, mọi dòng người về `pending`
+/// với dấu vân tay trống (kể cả dòng đã `synced`, `dead`), để chu kỳ đầu tiên đẩy lại TOÀN BỘ người xuống máy; dữ liệu danh mục giữ nguyên
+#[test]
+fn migration_6_drops_credential_sync_rows_and_requeues_every_person() {
+    let mut connection = Connection::open_in_memory().expect("mở kết nối");
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .expect("bật khóa ngoại");
+    // Dựng DB đúng như bản cũ: chỉ các migration 1 đến 5.
+    for sql in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_face_image.sql"),
+        include_str!("../migrations/0003_party_allowed_here.sql"),
+        include_str!("../migrations/0004_sensor_identity.sql"),
+        include_str!("../migrations/0005_drop_party_allowed_here.sql"),
+    ] {
+        connection.execute_batch(sql).expect("áp migration cũ");
+    }
+    connection
+        .execute_batch("PRAGMA user_version = 5;")
+        .expect("đặt phiên bản");
+    connection
+        .execute_batch(
+            "INSERT INTO pump(id, name, updated_at) VALUES (1, 'Trụ 1', 0);
+             INSERT INTO terminal(id, pump_id, host, port, https, username, password, updated_at) VALUES ('T1', 1, '192.168.1.1', 80, 0, 'a', 'b', 0);
+             INSERT INTO party(id, code, kind, name, status, created_at, updated_at, version) VALUES
+               (1, 'p1', 'driver', 'Một', 'active', 0, 0, 3), (2, 'p2', 'driver', 'Hai', 'blocked', 0, 0, 2), (3, 'p3', 'driver', 'Ba', 'active', 0, 0, 1);
+             INSERT INTO credential(id, party_id, party_kind, method, external_id, status, created_at, version) VALUES
+               (10, 1, 'driver', 'card', 'C1', 'active', 0, 2), (11, 1, 'driver', 'face', 'p1', 'active', 0, 1);
+             INSERT INTO terminal_sync(terminal_id, kind, ref_id, desired_version, pushed_version, state, attempts, next_attempt_at, last_error, updated_at) VALUES
+               ('T1', 'party', 1, 3, 3, 'synced', 0, 0, NULL, 5),
+               ('T1', 'party', 2, 2, 0, 'pending', 0, 0, NULL, 5),
+               ('T1', 'credential', 10, 2, 2, 'synced', 0, 0, NULL, 5),
+               ('T1', 'credential', 11, 1, 0, 'failed', 2, 99999, 'lỗi', 5);
+             INSERT INTO terminal_sync(terminal_id, kind, ref_id, desired_version, pushed_version, state, attempts, next_attempt_at, last_error, updated_at) VALUES
+               ('T1', 'party', 3, 1, 0, 'failed', 3, 99999, 'máy từ chối', 5);
+             UPDATE terminal_sync SET state = 'dead' WHERE ref_id = 3 AND kind = 'party';",
+        )
+        .expect("dựng dữ liệu cũ");
+
+    migrations::apply(&mut connection).expect("nâng cấp");
+
+    let version: u32 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("đọc phiên bản");
+    let kinds: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM terminal_sync WHERE kind <> 'party'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("đếm");
+    type SyncRow = (i64, String, Option<String>, i64, i64, Option<String>);
+    let rows: Vec<SyncRow> = connection
+        .prepare(
+            "SELECT ref_id, state, pushed_fingerprint, pushed_version, attempts, last_error FROM terminal_sync ORDER BY ref_id",
+        )
+        .expect("chuẩn bị")
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        })
+        .expect("đọc")
+        .collect::<Result<_, _>>()
+        .expect("thu");
+    let (parties, credentials): (i64, i64) = (
+        connection
+            .query_row("SELECT count(*) FROM party", [], |row| row.get(0))
+            .expect("đếm"),
+        connection
+            .query_row("SELECT count(*) FROM credential", [], |row| row.get(0))
+            .expect("đếm"),
+    );
+
+    assert_eq!(version, 6);
+    assert_eq!(kinds, 0, "dòng đồng bộ của thẻ và mặt bị xóa");
+    assert_eq!(
+        rows,
+        vec![
+            (1, "pending".to_string(), None, 0, 0, None),
+            (2, "pending".to_string(), None, 0, 0, None),
+            (3, "pending".to_string(), None, 0, 0, None),
+        ],
+        "mọi người pending, dấu vân tay trống, bộ đếm lỗi làm lại"
+    );
+    assert_eq!((parties, credentials), (3, 2), "danh mục giữ nguyên");
 }
 
 /// áp lại migration trên DB đã áp thì không làm gì (không lỗi, không đổi phiên bản)
@@ -96,7 +190,7 @@ fn migration_is_idempotent() {
     let version: u32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("đọc phiên bản");
-    assert_eq!(version, 4);
+    assert_eq!(version, 6);
     drop(store);
 }
 
@@ -349,7 +443,6 @@ fn audit_log_accepts_every_kind_and_reject_reason() {
         RejectReason::NotYetValid,
         RejectReason::WrongKind,
         RejectReason::DirectoryError,
-        RejectReason::NotAllowedHere,
     ] {
         let mut entry = AuditEntry::new(TimeMs(1), AuditKind::PairExpired);
         entry.decision = Some(AuditDecision::Reject);
@@ -357,7 +450,7 @@ fn audit_log_accepts_every_kind_and_reject_reason() {
         store.append(&entry).expect("lý do hợp lệ");
     }
 
-    assert_eq!(count_rows(&store, "auth_log"), 13);
+    assert_eq!(count_rows(&store, "auth_log"), 12);
 }
 
 /// không sửa được dòng đã ghi

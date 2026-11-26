@@ -45,12 +45,22 @@ pub struct CredentialRecord {
 }
 
 /// Nơi lấy ảnh mặt: server cấp URL hoặc gửi luôn dữ liệu.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum FaceSource {
     /// Adapter tải về từ URL này.
     Url(String),
     /// Dữ liệu ảnh gửi kèm.
     Bytes(Vec<u8>),
+}
+
+/// Viết tay để thông báo lỗi và nhật ký không bao giờ chứa dữ liệu ảnh: chỉ in kích thước.
+impl std::fmt::Debug for FaceSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Url(url) => f.debug_tuple("Url").field(url).finish(),
+            Self::Bytes(bytes) => write!(f, "Bytes({} byte)", bytes.len()),
+        }
+    }
 }
 
 /// Ảnh mặt của một credential `Face`.

@@ -75,7 +75,9 @@ pub enum ConfigError {
 #[must_use]
 pub fn default_conf_path(program_data: Option<&str>) -> PathBuf {
     if cfg!(windows) {
-        let base = program_data.filter(|v| !v.is_empty()).unwrap_or(r"C:\ProgramData");
+        let base = program_data
+            .filter(|v| !v.is_empty())
+            .unwrap_or(r"C:\ProgramData");
         Path::new(base).join("FuelStation").join("edge.conf")
     } else {
         PathBuf::from("/etc/fuel-station/edge.conf")
@@ -85,7 +87,12 @@ pub fn default_conf_path(program_data: Option<&str>) -> PathBuf {
 /// Chọn tệp cấu hình theo thứ tự: tham số dòng lệnh, biến môi trường `EDGE_CONF`, `edge.conf` ở thư mục hiện tại
 /// (tiện khi dev), rồi tệp mặc định của máy ([`default_conf_path`]).
 #[must_use]
-pub fn resolve_conf_path(arg: Option<String>, env_conf: Option<String>, local_exists: bool, program_data: Option<&str>) -> PathBuf {
+pub fn resolve_conf_path(
+    arg: Option<String>,
+    env_conf: Option<String>,
+    local_exists: bool,
+    program_data: Option<&str>,
+) -> PathBuf {
     if let Some(path) = arg.filter(|v| !v.is_empty()) {
         return PathBuf::from(path);
     }

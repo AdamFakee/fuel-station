@@ -178,19 +178,11 @@ pub struct PersonEntry {
     /// Hết hiệu lực từ giây Unix này (không gồm mốc).
     #[serde(default)]
     pub valid_to: Option<u64>,
-    /// Được phép đổ ở cửa hàng này (chỉ có nghĩa với xe). Thiếu trường thì coi là được phép.
-    #[serde(default = "allowed_by_default")]
-    pub allowed_here: bool,
     /// Phiên bản.
     pub version: u64,
     /// Các credential.
     #[serde(default)]
     pub credentials: Vec<CredentialEntry>,
-}
-
-/// Giá trị mặc định của `allowed_here` khi cloud hoặc tệp danh mục không nêu.
-const fn allowed_by_default() -> bool {
-    true
 }
 
 /// Toàn bộ tệp danh mục.
@@ -430,7 +422,6 @@ impl Catalog {
                     status: party_status(person.status),
                     valid_from: person.valid_from.map(seconds_to_time),
                     valid_to: person.valid_to.map(seconds_to_time),
-                    allowed_here: person.allowed_here,
                 },
                 plate: person.plate.clone(),
                 cloud_id: format!("party-{}", person.id),

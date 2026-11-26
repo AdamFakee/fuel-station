@@ -11,6 +11,11 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (2, include_str!("../migrations/0002_face_image.sql")),
     (3, include_str!("../migrations/0003_party_allowed_here.sql")),
     (4, include_str!("../migrations/0004_sensor_identity.sql")),
+    (
+        5,
+        include_str!("../migrations/0005_drop_party_allowed_here.sql"),
+    ),
+    (6, include_str!("../migrations/0006_sync_by_person.sql")),
 ];
 
 /// Áp mọi migration chưa áp.

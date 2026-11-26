@@ -32,10 +32,11 @@ fn seconds_to_time(seconds: u64) -> TimeMs {
     TimeMs(seconds.saturating_mul(1000))
 }
 
-/// Kế hoạch đẩy một người xuống máy chấm công.
+/// Kế hoạch đẩy một người xuống máy chấm công. Cùng thứ tự với đồng bộ tự động của dịch vụ (`sync-planner`, mỗi lần đẩy ĐẶT LẠI cả người):
 ///
-/// - Người **đang hoạt động**: thêm hoặc cập nhật người, rồi từng thẻ còn hiệu lực, rồi khuôn mặt (nếu có ảnh); thẻ và mặt đã thu hồi thì xóa khỏi máy.
-///   Thứ tự đúng với yêu cầu của máy: người trước, rồi thẻ và mặt.
+/// - Người **đang hoạt động**: thêm hoặc cập nhật người, xóa HẾT thẻ của người đó trên máy, thêm từng thẻ còn hiệu lực, rồi khuôn mặt (có mặt còn hiệu lực
+///   kèm ảnh thì thêm; người không còn mặt nào còn hiệu lực mà từng có mặt thì xóa mặt). Không có lệnh xóa nào chạy SAU lệnh thêm của cùng số thẻ hay cùng mã
+///   nhân viên, nên thu hồi rồi cấp lại đúng số thẻ, hoặc đổi ảnh, không làm mất thẻ hay ảnh mới.
 /// - Người **bị cấm hoặc ngừng hoạt động**: gỡ khỏi máy ([`removal_plan`]), vì máy chấm công không được báo "hợp lệ" cho người đã bị cấm.
 /// - Vân tay: chưa đẩy xuống máy được (cách đẩy mẫu vân tay qua ISAPI chưa kiểm chứng), nên bị bỏ qua.
 #[must_use]
@@ -45,46 +46,55 @@ pub fn push_plan(person: &PersonEntry) -> Vec<Step> {
         PersonStatus::Active => {}
     }
     let code = person.code.clone();
-    let mut steps = vec![step(
-        format!("Thêm hoặc cập nhật người {code} ({})", person.name),
-        TerminalCommand::UpsertPerson {
-            employee_no: code.clone(),
-            name: person.name.clone(),
-            valid_from: person.valid_from.map(seconds_to_time),
-            valid_to: person.valid_to.map(seconds_to_time),
-        },
-    )];
-    for credential in &person.credentials {
-        match (credential.method, credential.status) {
-            (CredentialMethod::Card, CredentialState::Active) => steps.push(step(
-                format!("Thêm thẻ {}", credential.external_id),
-                TerminalCommand::UpsertCard {
-                    employee_no: code.clone(),
-                    card_no: credential.external_id.clone(),
-                },
-            )),
-            (CredentialMethod::Card, CredentialState::Revoked) => steps.push(step(
-                format!("Xóa thẻ đã thu hồi {}", credential.external_id),
-                TerminalCommand::DeleteCard { card_no: credential.external_id.clone() },
-            )),
-            (CredentialMethod::Face, CredentialState::Active) => {
-                if let Some(image) = &credential.image {
-                    steps.push(step(
-                        format!("Thêm khuôn mặt ({image})"),
-                        TerminalCommand::UpsertFace {
-                            employee_no: code.clone(),
-                            image: FaceSource::Url(format!("file:{image}")),
-                        },
-                    ));
-                }
+    let mut steps = vec![
+        step(
+            format!("Thêm hoặc cập nhật người {code} ({})", person.name),
+            TerminalCommand::UpsertPerson {
+                employee_no: code.clone(),
+                name: person.name.clone(),
+                valid_from: person.valid_from.map(seconds_to_time),
+                valid_to: person.valid_to.map(seconds_to_time),
+            },
+        ),
+        step(
+            "Xóa hết thẻ cũ của người trên máy",
+            TerminalCommand::DeleteAllCards { employee_no: code.clone() },
+        ),
+    ];
+    let mut cards: Vec<&str> = person
+        .credentials
+        .iter()
+        .filter(|c| c.method == CredentialMethod::Card && c.status == CredentialState::Active)
+        .map(|c| c.external_id.as_str())
+        .collect();
+    cards.sort_unstable();
+    cards.dedup();
+    for card in cards {
+        steps.push(step(
+            format!("Thêm thẻ {card}"),
+            TerminalCommand::UpsertCard { employee_no: code.clone(), card_no: card.to_string() },
+        ));
+    }
+    let faces = || person.credentials.iter().filter(|c| c.method == CredentialMethod::Face);
+    let active_face = faces().filter(|c| c.status == CredentialState::Active).last();
+    match active_face {
+        Some(face) => {
+            if let Some(image) = &face.image {
+                steps.push(step(
+                    format!("Thêm khuôn mặt ({image})"),
+                    TerminalCommand::UpsertFace {
+                        employee_no: code.clone(),
+                        image: FaceSource::Url(format!("file:{image}")),
+                    },
+                ));
             }
-            (CredentialMethod::Face, CredentialState::Revoked) => steps.push(step(
-                "Xóa khuôn mặt đã thu hồi",
-                TerminalCommand::DeleteFace { employee_no: code.clone() },
-            )),
-            // Vân tay chưa đẩy xuống máy được.
-            (CredentialMethod::Fingerprint, _) => {}
         }
+        // Không còn mặt nào hoạt động mà từng có mặt (đã thu hồi): xóa mặt trên máy.
+        None if faces().next().is_some() => steps.push(step(
+            "Xóa khuôn mặt đã thu hồi",
+            TerminalCommand::DeleteFace { employee_no: code },
+        )),
+        None => {}
     }
     steps
 }
@@ -256,7 +266,6 @@ mod tests {
             status,
             valid_from: Some(100),
             valid_to: None,
-            allowed_here: true,
             version: 1,
             credentials,
         }
@@ -266,9 +275,9 @@ mod tests {
         steps.iter().map(|s| &s.command).collect()
     }
 
-    /// người đang hoạt động: người trước, rồi thẻ, rồi mặt; hiệu lực đổi sang mili giây
+    /// người đang hoạt động: người, xóa hết thẻ cũ, từng thẻ, rồi mặt; hiệu lực đổi sang mili giây
     #[test]
-    fn an_active_person_is_pushed_person_first_then_cards_then_face() {
+    fn an_active_person_is_pushed_person_then_cards_then_face() {
         let person = driver(
             PersonStatus::Active,
             vec![face(2, Some("C:\\anh\\tuan.jpg")), card(1, "0001", CredentialState::Active)],
@@ -285,20 +294,20 @@ mod tests {
                     valid_from: Some(TimeMs(100_000)),
                     valid_to: None,
                 },
+                &TerminalCommand::DeleteAllCards { employee_no: "DRV0001".to_string() },
+                &TerminalCommand::UpsertCard { employee_no: "DRV0001".to_string(), card_no: "0001".to_string() },
                 &TerminalCommand::UpsertFace {
                     employee_no: "DRV0001".to_string(),
                     image: FaceSource::Url("file:C:\\anh\\tuan.jpg".to_string()),
                 },
-                &TerminalCommand::UpsertCard { employee_no: "DRV0001".to_string(), card_no: "0001".to_string() },
-            ],
-            "đúng thứ tự khai báo trong credentials sau bước người"
+            ]
         );
         assert!(steps[0].label.contains("DRV0001"));
     }
 
-    /// thẻ đã thu hồi bị xóa khỏi máy; mặt không ảnh thì chưa đẩy; vân tay bị bỏ qua
+    /// thẻ đã thu hồi không được gửi (xóa hết thẻ rồi chỉ thêm thẻ còn hiệu lực); mặt không ảnh thì chưa đẩy; vân tay bị bỏ qua
     #[test]
-    fn revoked_cards_are_deleted_faces_without_images_and_fingerprints_are_skipped() {
+    fn revoked_cards_are_not_sent_faces_without_images_and_fingerprints_are_skipped() {
         let fingerprint = CredentialEntry {
             id: 9,
             method: CredentialMethod::Fingerprint,
@@ -311,8 +320,51 @@ mod tests {
 
         let steps = push_plan(&person);
 
-        assert_eq!(steps.len(), 2, "người + xóa thẻ cũ");
-        assert_eq!(steps[1].command, TerminalCommand::DeleteCard { card_no: "OLD".to_string() });
+        assert_eq!(steps.len(), 2, "người + xóa hết thẻ");
+        assert_eq!(steps[1].command, TerminalCommand::DeleteAllCards { employee_no: "DRV0001".to_string() });
+    }
+
+    /// thu hồi rồi cấp lại ĐÚNG số thẻ đó: máy phải còn thẻ, nên không có lệnh xóa thẻ nào đứng sau lệnh thêm thẻ
+    #[test]
+    fn re_issuing_a_revoked_card_number_never_deletes_it_after_adding_it() {
+        let person = driver(
+            PersonStatus::Active,
+            vec![card(1, "C1", CredentialState::Revoked), card(2, "C1", CredentialState::Active)],
+        );
+
+        let steps = push_plan(&person);
+
+        let cmds = commands(&steps);
+        let add = cmds.iter().position(|c| matches!(c, TerminalCommand::UpsertCard { card_no, .. } if card_no == "C1")).expect("có thêm thẻ");
+        assert!(
+            cmds[add..].iter().all(|c| !matches!(c, TerminalCommand::DeleteCard { .. } | TerminalCommand::DeleteAllCards { .. })),
+            "không lệnh xóa thẻ nào sau lệnh thêm: {cmds:?}"
+        );
+    }
+
+    /// đổi ảnh (mặt cũ thu hồi, mặt mới hoạt động): chỉ thêm ảnh mới, không xóa mặt (lệnh xóa theo mã nhân viên sẽ xóa luôn ảnh mới)
+    #[test]
+    fn replacing_a_face_adds_the_new_image_and_never_deletes_the_face() {
+        let mut old = face(1, Some("old.jpg"));
+        old.status = CredentialState::Revoked;
+        let person = driver(PersonStatus::Active, vec![old, face(2, Some("new.jpg"))]);
+
+        let steps = push_plan(&person);
+
+        assert!(steps.iter().any(|s| matches!(&s.command, TerminalCommand::UpsertFace { image: FaceSource::Url(u), .. } if u == "file:new.jpg")));
+        assert!(!steps.iter().any(|s| matches!(s.command, TerminalCommand::DeleteFace { .. })));
+    }
+
+    /// gỡ ảnh (chỉ còn mặt đã thu hồi): xóa mặt khỏi máy
+    #[test]
+    fn removing_the_only_face_deletes_it() {
+        let mut old = face(1, Some("old.jpg"));
+        old.status = CredentialState::Revoked;
+        let person = driver(PersonStatus::Active, vec![old]);
+
+        let steps = push_plan(&person);
+
+        assert!(steps.iter().any(|s| matches!(s.command, TerminalCommand::DeleteFace { .. })));
     }
 
     /// người bị cấm hoặc ngừng hoạt động thì gỡ khỏi máy, không thêm
@@ -538,7 +590,7 @@ pub fn bump_versions(original: &Catalog, catalog: &mut Catalog) {
                 None => 1,
             };
         }
-        let flat = |p: &PersonEntry| (p.kind, p.code.clone(), p.name.clone(), p.plate.clone(), p.status, p.valid_from, p.valid_to, p.allowed_here);
+        let flat = |p: &PersonEntry| (p.kind, p.code.clone(), p.name.clone(), p.plate.clone(), p.status, p.valid_from, p.valid_to);
         person.version = match was {
             Some(w) if flat(w) == flat(person) => w.version,
             Some(w) => w.version + 1,
@@ -584,7 +636,7 @@ mod more_tests {
         let mut original = Catalog::default();
         original.people.push(PersonEntry {
             id: 1, kind: PersonKind::Driver, code: "DRV0001".into(), name: "A".into(), plate: None,
-            status: PersonStatus::Active, valid_from: None, valid_to: None, allowed_here: true, version: 3, credentials: vec![],
+            status: PersonStatus::Active, valid_from: None, valid_to: None, version: 3, credentials: vec![],
         });
         let mut same = original.clone();
         bump_versions(&original, &mut same);

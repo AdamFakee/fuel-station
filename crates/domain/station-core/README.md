@@ -14,6 +14,7 @@ Kiểu dữ liệu dùng chung và nền tảng lỗi: định danh, đơn vị,
 - Đơn vị: `Ml` (mililít), `TimeMs` (mốc thời gian), `DurationMs` (khoảng thời gian).
 - Định danh: `PumpId` (trụ), `SensorSerial` (serial cảm biến/bộ số), `TerminalId`, `PartyId`, `CredentialId`, `SessionId`.
 - Đối tượng và xác thực: `PartyKind`, `Method`, `PartyStatus`, `CredentialStatus`, `Person`, `Resolved` (kết quả tra cứu), `IdentifiedParty`, `RejectReason`.
+- Đồng bộ xuống máy chấm công: `TerminalPerson`, `TerminalFace` (trạng thái mong muốn của một người trên máy).
 
 ## Không làm
 
@@ -34,6 +35,7 @@ Kiểu dữ liệu dùng chung và nền tảng lỗi: định danh, đơn vị,
 | `error` | Lỗi nền tảng: `ErrorKind`, `PortError`, `PortResult`. |
 | `units` | Đơn vị có kiểu: `Ml`, `TimeMs`, `DurationMs`. |
 | `ids` | Định danh có kiểu: `PumpId`, `SensorSerial`, `TerminalId`, `PartyId`, `CredentialId`, `SessionId`. |
+| `terminal_person` | Trạng thái mong muốn của một người trên máy chấm công: `TerminalPerson`, `TerminalFace`. |
 
 ## Nền tảng đã có sẵn (để bạn dùng ngay)
 

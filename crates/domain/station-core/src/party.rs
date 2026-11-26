@@ -66,8 +66,6 @@ pub enum RejectReason {
     WrongKind,
     /// Lỗi khi đọc dữ liệu danh mục (fail-closed).
     DirectoryError,
-    /// Xe có trong danh mục nhưng không được phép đổ ở cửa hàng này (cloud đánh dấu `allowed_here = false`).
-    NotAllowedHere,
 }
 
 /// Trạng thái của một người hoặc xe trong danh mục (`party.status`).
@@ -110,8 +108,6 @@ pub struct Person {
     pub valid_from: Option<TimeMs>,
     /// Hết hiệu lực kể từ đúng mốc này (không gồm mốc). `None` là không giới hạn cuối.
     pub valid_to: Option<TimeMs>,
-    /// Được phép đổ ở cửa hàng này. Chỉ có nghĩa với xe; tài xế luôn `true` (tài xế không gắn cửa hàng).
-    pub allowed_here: bool,
 }
 
 /// Kết quả tra cứu THÀNH CÔNG một credential trong danh mục cục bộ: người hoặc xe sở hữu nó, kèm thông tin về chính credential.

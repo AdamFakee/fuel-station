@@ -61,7 +61,7 @@ fn maps_sensor_and_terminal_to_the_same_pump_number_and_keeps_the_password() {
 }
 
 #[test]
-fn maps_vehicle_banned_to_blocked_and_keeps_the_allowed_here_flag() {
+fn maps_vehicle_banned_to_blocked_and_ignores_a_legacy_allowed_here_field() {
     let changes = map(
         r#"{"entity_type":"vehicle","entity_id":"v-1","version":5,"deleted":false,
             "data":{"code":"XE1","plate":"29C-124.56","status":"banned","allowed_here":false}}"#,
@@ -71,7 +71,6 @@ fn maps_vehicle_banned_to_blocked_and_keeps_the_allowed_here_flag() {
     };
     assert_eq!(party.person.kind, PartyKind::Vehicle);
     assert_eq!(party.person.status, PartyStatus::Blocked);
-    assert!(!party.person.allowed_here);
     assert_eq!(party.person.name, "29C-124.56");
     assert_eq!(party.person.id.0, stable_id("v-1"));
 }
@@ -89,7 +88,6 @@ fn maps_driver_validity_from_rfc3339() {
     assert_eq!(party.person.kind, PartyKind::Driver);
     assert_eq!(party.person.valid_from, Some(TimeMs(1_767_225_600_000)));
     assert_eq!(party.person.valid_to, None);
-    assert!(party.person.allowed_here);
 }
 
 #[test]
