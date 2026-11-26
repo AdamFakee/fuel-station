@@ -1,0 +1,510 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test case: CRUD tài xế và xe</title><style>  :root {
+    --primary: #1f4e79; --primary-hover: #1a3f62; --primary-active: #16324d;
+    --primary-subtle: #f1f6fb; --primary-subtle-fg: #1a3f62; --primary-border: #c3d9ec;
+    --background: #f6f8f9; --foreground: #0f172a; --card: #fff;
+    --muted: #f1f5f9; --muted-fg: #475569; --border: #e2e8f0; --border-strong: #94a3b8;
+    --success: #15803d; --success-subtle: #f0fdf4; --success-fg: #166534; --success-border: #bbf7d0;
+    --warning: #b45309; --warning-subtle: #fffbeb; --warning-fg: #92400e; --warning-border: #fde68a;
+    --info: #1d4ed8; --info-subtle: #eff6ff; --info-fg: #1e40af; --info-border: #bfdbfe;
+    --destructive: #b91c1c; --destructive-subtle: #fef2f2; --destructive-fg: #991b1b; --destructive-border: #fecaca;
+    --sidebar: #1f4e79; --sidebar-fg: #e6eef7; --sidebar-primary: #9cc9f2; --sidebar-accent: #2f6aa3;
+    --sidebar-muted: #b4c9de; --sidebar-border: #2c5f8f;
+    --code-bg: #0c2a47; --code-fg: #e6eef7;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; font: 15px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--background); color: var(--foreground); }
+  aside { position: fixed; inset: 0 auto 0 0; width: 292px; background: var(--sidebar); color: var(--sidebar-fg); display: flex; flex-direction: column; overflow-y: auto; }
+  .brand { padding: 18px 20px; border-bottom: 1px solid var(--sidebar-border); }
+  .brand b { display: block; font-size: 15px; }
+  .brand span { font: 12px ui-monospace, Consolas, monospace; color: var(--sidebar-muted); }
+  nav { padding: 10px 10px 24px; }
+  nav .group { margin: 14px 10px 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--sidebar-muted); }
+  nav a { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--sidebar-fg); text-decoration: none; font-size: 14px; }
+  nav a:hover { background: rgba(255,255,255,.08); }
+  nav a.on { background: var(--sidebar-accent); color: #fff; font-weight: 600; }
+  nav a i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+  nav a .cnt { margin-left: auto; font-size: 12px; color: var(--sidebar-muted); }
+  main { margin-left: 292px; padding: 32px 40px 80px; max-width: 1120px; }
+  .hero { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 26px 28px; margin-bottom: 24px; }
+  .hero h1 { margin: 0 0 6px; font-size: 26px; color: var(--primary-active); letter-spacing: -.01em; }
+  .hero p { margin: 0 0 14px; color: var(--muted-fg); }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--muted); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 12px; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .04em; }
+  .stat.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); }
+  .stat.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); }
+  .stat.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters button { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .filters button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  section { margin-bottom: 28px; }
+  h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 20px; color: var(--primary-active); }
+  h2 .num { width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  h3 { margin: 18px 0 8px; font-size: 15px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 14px; }
+  p { margin: 0 0 10px; } ul, ol { margin: 0; padding-left: 20px; } li { margin: 2px 0; }
+  .muted { color: var(--muted-fg); }
+  code { font-family: ui-monospace, Consolas, "SF Mono", monospace; font-size: 13px; background: var(--primary-subtle); color: var(--primary-subtle-fg); padding: 1px 6px; border-radius: 5px; }
+  pre { margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .note { display: flex; gap: 12px; border: 1px solid; border-radius: 10px; padding: 10px 14px; margin: 10px 0; font-size: 14px; }
+  .note .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .note.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); } .note.warn .ic { background: var(--warning); }
+  .note.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); } .note.bad .ic { background: var(--destructive); }
+  .badge { display: inline-flex; align-items: center; border: 1px solid; border-radius: 5px; padding: 1px 8px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .badge.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); }
+  .badge.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); }
+  .badge.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); }
+  .badge.info { background: var(--primary-subtle); border-color: var(--primary-border); color: var(--primary-subtle-fg); }
+  .badge.off { background: var(--muted); border-color: var(--border); color: var(--muted-fg); }
+  .tw { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin: 4px 0; background: var(--card); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; background: var(--muted); color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 10px 14px; white-space: nowrap; }
+  td { padding: 9px 14px; border-top: 1px solid var(--border); vertical-align: top; }
+  thead + tbody tr:first-child td { border-top: 0; } tbody:first-child tr:first-child td { border-top: 0; }
+  .case { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--border-strong); border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; }
+  .case.pass { border-left-color: var(--success); } .case.fail { border-left-color: var(--destructive); } .case.info { border-left-color: var(--warning); }
+  .case .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .case .head b { flex: 1; min-width: 200px; }
+  .case .at { font-size: 12px; color: var(--muted-fg); }
+  .cid { font-weight: 600; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 10px; margin: 6px 0; font-size: 14px; }
+  .kv > b { color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding-top: 2px; }
+  details { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 8px 0; }
+  details summary { cursor: pointer; padding: 8px 14px; font-weight: 600; font-size: 13.5px; list-style: none; }
+  details summary::before { content: "▸ "; color: var(--primary); } details[open] summary::before { content: "▾ "; }
+  details .body { padding: 0 14px 12px; }
+  .retest { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted-fg); cursor: pointer; }
+  @media (max-width: 960px) { aside { position: static; width: auto; } nav { display: none; } main { margin-left: 0; padding: 20px 16px 60px; } .stats { grid-template-columns: repeat(2, 1fr); } .kv { grid-template-columns: 1fr; gap: 2px; } }
+  @media print { aside { display: none; } main { margin: 0; max-width: none; } .filters, .retest { display: none; } }
+
+  .mono { font: 12px ui-monospace, Consolas, monospace; color: var(--muted-fg); }
+
+  /* ---- thanh công cụ dính trên cùng, menu danh sách case, thẻ thu gọn ---- */
+  .toolbar { position: sticky; top: 0; z-index: 20; background: rgba(246,248,249,.97); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 0 0 20px; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+  .toolbar .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  .toolbar input[type=search] { flex: 1; min-width: 220px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 14px; background: #fff; }
+  .toolbar input[type=search]:focus { outline: 2px solid var(--primary-border); border-color: var(--primary); }
+  .toolbar button { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .toolbar button:hover { background: var(--primary-subtle); }
+  .toolbar button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .toolbar .lbl { width: 64px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-fg); }
+  .toolbar .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  #count { font-size: 13px; color: var(--muted-fg); white-space: nowrap; }
+  .case .head { cursor: pointer; }
+  .case .head:hover b { color: var(--primary); }
+  .case .chev { color: var(--primary); width: 14px; transition: transform .15s; display: inline-block; }
+  .case:not(.collapsed) .chev { transform: rotate(90deg); }
+  .case .sum { font-size: 13px; color: var(--muted-fg); margin: -2px 0 2px 24px; }
+  .case:not(.collapsed) .sum { display: none; }
+  .case.collapsed .cbody { display: none; }
+  .case.collapsed { padding-bottom: 10px; }
+  .case.rt { opacity: .62; }
+  nav details.ng { margin: 2px 0; }
+  nav details.ng > summary { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; list-style: none; }
+  nav details.ng > summary::-webkit-details-marker { display: none; }
+  nav details.ng > summary:hover { background: rgba(255,255,255,.08); }
+  nav details.ng > summary i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+  nav details.ng > summary .cnt { margin-left: auto; font-size: 12px; color: var(--sidebar-muted); }
+  nav a.ci { padding: 4px 10px 4px 22px; font-size: 12.5px; gap: 6px; line-height: 1.35; }
+  nav a.ci code { background: none; color: var(--sidebar-primary); padding: 0; font-size: 12px; flex: none; }
+  nav a.ci .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sidebar-muted); flex: none; }
+  nav a.ci.pass .dot { background: #4ade80; } nav a.ci.fail .dot { background: #f87171; } nav a.ci.info .dot { background: #fbbf24; }
+  #menubtn { display: none; margin-top: 10px; border: 1px solid var(--sidebar-border); background: rgba(255,255,255,.1); color: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  @media (max-width: 960px) {
+    aside { position: sticky; top: 0; z-index: 30; max-height: 100vh; }
+    #menubtn { display: inline-block; }
+    nav { display: none; }
+    body.menu-open nav { display: block; max-height: 70vh; overflow-y: auto; }
+    .toolbar { top: 70px; }
+  }
+  @media (max-width: 960px) {
+    .brand { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; }
+    .brand span { display: none; }
+    .brand b { font-size: 14px; }
+    #menubtn { margin-top: 0; padding: 4px 12px; }
+    .toolbar { top: 52px; padding: 8px 10px; }
+    .toolbar .lbl { display: none; }
+    .toolbar input[type=search] { min-width: 140px; }
+    main { padding-top: 16px; }
+  }
+  nav details.ng { background: transparent; border: 0; border-radius: 8px; margin: 2px 0; }
+  nav details.ng > summary { color: var(--sidebar-fg); font-weight: 500; }
+  nav details.ng > summary::before { content: none !important; }
+  nav details.ng[open] > summary { background: rgba(255,255,255,.08); }
+  nav details.ng > summary::after { content: "▸"; color: var(--sidebar-muted); font-size: 11px; margin-left: 6px; }
+  nav details.ng[open] > summary::after { content: "▾"; }
+  nav details.ng .cnt { margin-left: auto; }
+
+.case.todo{border-left-color:var(--border-strong)}
+.case.fail{border-left-color:var(--destructive)}
+.res .rb{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px}
+.res label{cursor:pointer}
+.res textarea{width:100%;min-height:64px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font:13px/1.5 inherit;background:#fff}
+nav a.ci.fail .dot{background:var(--destructive)}
+nav a.ci.todo .dot{background:var(--border-strong)}
+</style></head><body>
+<aside><div class="brand"><b>Fuel Station System</b><span>Test case tài xế và xe</span><button id="menubtn" type="button">☰ Menu</button></div><nav><div class="group">Tài xế</div><a class="ci todo" href="#c-T1" data-open="T1"><span class="dot"></span><code>T1</code> Tạo tài xế đủ thông tin</a><a class="ci todo" href="#c-T2" data-open="T2"><span class="dot"></span><code>T2</code> Tạo tài xế tối thiểu (chỉ họ tên)</a><a class="ci todo" href="#c-T3" data-open="T3"><span class="dot"></span><code>T3</code> Họ tên bắt buộc</a><a class="ci todo" href="#c-T4" data-open="T4"><span class="dot"></span><code>T4</code> Số thẻ NFC phải là số thập phân</a><a class="ci todo" href="#c-T5" data-open="T5"><span class="dot"></span><code>T5</code> Trùng thẻ NFC với xe hoặc tài xế khác</a><a class="ci todo" href="#c-T6" data-open="T6"><span class="dot"></span><code>T6</code> Sửa hồ sơ tài xế</a><a class="ci todo" href="#c-T7" data-open="T7"><span class="dot"></span><code>T7</code> Đổi số thẻ NFC của tài xế</a><a class="ci todo" href="#c-T8" data-open="T8"><span class="dot"></span><code>T8</code> Thu hồi thẻ NFC của tài xế</a><a class="ci todo" href="#c-T9" data-open="T9"><span class="dot"></span><code>T9</code> Tạm khóa tài xế</a><a class="ci todo" href="#c-T10" data-open="T10"><span class="dot"></span><code>T10</code> Mở khóa tài xế</a><a class="ci todo" href="#c-T11" data-open="T11"><span class="dot"></span><code>T11</code> Xóa tài xế</a><a class="ci todo" href="#c-T12" data-open="T12"><span class="dot"></span><code>T12</code> Dùng lại thẻ của tài xế đã xóa</a><a class="ci todo" href="#c-T13" data-open="T13"><span class="dot"></span><code>T13</code> Tìm kiếm, lọc và phân trang tài xế</a><a class="ci todo" href="#c-T14" data-open="T14"><span class="dot"></span><code>T14</code> Ảnh khuôn mặt của tài xế</a><a class="ci todo" href="#c-T15" data-open="T15"><span class="dot"></span><code>T15</code> Nhập và xuất Excel tài xế</a><a class="ci todo" href="#c-T16" data-open="T16"><span class="dot"></span><code>T16</code> Phân quyền tài xế</a><div class="group">Xe</div><a class="ci todo" href="#c-X1" data-open="X1"><span class="dot"></span><code>X1</code> Tạo xe đủ thông tin</a><a class="ci todo" href="#c-X2" data-open="X2"><span class="dot"></span><code>X2</code> Biển số và thẻ NFC bắt buộc</a><a class="ci todo" href="#c-X3" data-open="X3"><span class="dot"></span><code>X3</code> Trùng biển số</a><a class="ci todo" href="#c-X4" data-open="X4"><span class="dot"></span><code>X4</code> Trùng thẻ NFC của xe</a><a class="ci todo" href="#c-X5" data-open="X5"><span class="dot"></span><code>X5</code> Thẻ NFC của xe phải là số thập phân</a><a class="ci todo" href="#c-X6" data-open="X6"><span class="dot"></span><code>X6</code> Sửa thông tin xe</a><a class="ci todo" href="#c-X7" data-open="X7"><span class="dot"></span><code>X7</code> Gán hoặc đổi thẻ NFC của xe</a><a class="ci todo" href="#c-X8" data-open="X8"><span class="dot"></span><code>X8</code> Thu hồi thẻ NFC của xe</a><a class="ci todo" href="#c-X9" data-open="X9"><span class="dot"></span><code>X9</code> Khóa quyền đổ của xe</a><a class="ci todo" href="#c-X10" data-open="X10"><span class="dot"></span><code>X10</code> Mở khóa quyền đổ của xe</a><a class="ci todo" href="#c-X11" data-open="X11"><span class="dot"></span><code>X11</code> Xóa xe</a><a class="ci todo" href="#c-X12" data-open="X12"><span class="dot"></span><code>X12</code> Xóa xe đã có lịch sử đổ</a><a class="ci todo" href="#c-X13" data-open="X13"><span class="dot"></span><code>X13</code> Xe dùng chung mọi trạm</a><a class="ci todo" href="#c-X14" data-open="X14"><span class="dot"></span><code>X14</code> Tìm kiếm và lọc xe</a><a class="ci todo" href="#c-X15" data-open="X15"><span class="dot"></span><code>X15</code> Phân quyền xe</a></nav></aside>
+<main><div class="hero" id="tong-quan"><h1>Test case: CRUD tài xế và xe</h1>
+<p>Kiểm tra thực tế trên admin local (<code>http://localhost:3000</code>, backend <code>http://localhost:8080</code>): tạo, đọc, sửa, thẻ NFC, khóa, xóa tài xế và xe, kèm kiểm dữ liệu sai, tìm kiếm, phân quyền và việc đồng bộ xuống máy chấm công. Xe và tài xế là dữ liệu cấp công ty, dùng chung mọi trạm (không còn gắn xe theo trạm). Số thẻ NFC nhập dạng thập phân, byte đầu là byte thấp (ví dụ UID 67:26:D6:95 thành 2513839719). Mở từng case, làm theo các bước rồi chọn kết quả; kết quả và ghi chú lưu trong trình duyệt (localStorage).</p>
+<div class="stats"><div class="stat"><b id="n-all">0</b><span>Tổng case</span></div><div class="stat ok"><b id="n-pass">0</b><span>Đạt</span></div><div class="stat bad"><b id="n-fail">0</b><span>Không đạt</span></div><div class="stat off"><b id="n-todo">0</b><span>Chưa kiểm</span></div></div></div>
+<div class="toolbar"><div class="row"><input id="q" type="search" placeholder="Tìm test case: mã (T5, X3), tên, nội dung..."><span id="count"></span><button id="openall" type="button">Mở hết</button><button id="closeall" type="button">Thu hết</button><button id="clear" type="button">Xóa kết quả đã nhập</button></div><div class="row"><span class="lbl">Kết quả</span><span id="st" class="chips"><button data-v="all" class="on">Tất cả</button><button data-v="pass">Đạt</button><button data-v="fail">Không đạt</button><button data-v="todo">Chưa kiểm</button></span></div></div>
+<section id="g-T"><h2><span class="num">T</span>Tài xế</h2><p class="muted">CRUD tài xế: tạo, kiểm tra dữ liệu, sửa, thẻ NFC, khóa, xóa, tìm kiếm, ảnh mặt, Excel, phân quyền.</p><div class="case todo collapsed" data-s="todo" data-id="T1" data-q="t1 tạo tài xế đủ thông tin xác nhận tạo được tài xế kèm thẻ nfc và hệ thống tự sinh mã." id="c-T1">
+<div class="head"><span class="chev">▸</span><code class="cid">T1</code><b>Tạo tài xế đủ thông tin</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tạo được tài xế kèm thẻ NFC và hệ thống tự sinh mã.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tạo được tài xế kèm thẻ NFC và hệ thống tự sinh mã.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li><li>Số thẻ NFC chưa có ai dùng (ví dụ 2513839719)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Vào menu "Tài xế &amp; Nhận diện" (http://localhost:3000/drivers)</li><li>Bấm "Thêm tài xế mới"</li><li>Nhập Họ và tên "Tài xế Test 01", SĐT 0912345678, Số thẻ NFC (số thập phân)</li><li>Bấm "Thêm tài xế"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo "Thêm tài xế mới thành công"</li><li>Tài xế xuất hiện đầu danh sách, mã dạng TX2026xxxx do hệ thống sinh, trạng thái "Đang làm việc"</li><li>Cột Thẻ NFC hiện đúng số vừa nhập</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T1" value="pass"> Đạt</label><label><input type="radio" name="r-T1" value="fail"> Không đạt</label><label><input type="radio" name="r-T1" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T1" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T2" data-q="t2 tạo tài xế tối thiểu (chỉ họ tên) xác nhận chỉ cần họ tên, thẻ nfc không bắt buộc." id="c-T2">
+<div class="head"><span class="chev">▸</span><code class="cid">T2</code><b>Tạo tài xế tối thiểu (chỉ họ tên)</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận chỉ cần họ tên, thẻ NFC không bắt buộc.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận chỉ cần họ tên, thẻ NFC không bắt buộc.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Bấm "Thêm tài xế mới"</li><li>Chỉ nhập Họ và tên, để trống mọi ô còn lại</li><li>Bấm "Thêm tài xế"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Tạo thành công</li><li>Cột Thẻ NFC để trống, khuôn mặt và vân tay "Chưa có"</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T2" value="pass"> Đạt</label><label><input type="radio" name="r-T2" value="fail"> Không đạt</label><label><input type="radio" name="r-T2" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T2" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T3" data-q="t3 họ tên bắt buộc xác nhận không tạo được tài xế khi thiếu họ tên." id="c-T3">
+<div class="head"><span class="chev">▸</span><code class="cid">T3</code><b>Họ tên bắt buộc</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận không tạo được tài xế khi thiếu họ tên.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận không tạo được tài xế khi thiếu họ tên.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Bấm "Thêm tài xế mới"</li><li>Để trống Họ và tên (hoặc chỉ nhập khoảng trắng), nhập các ô khác</li><li>Bấm "Thêm tài xế"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Không tạo, báo lỗi ở ô Họ và tên</li><li>Danh sách không thêm dòng nào</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T3" value="pass"> Đạt</label><label><input type="radio" name="r-T3" value="fail"> Không đạt</label><label><input type="radio" name="r-T3" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T3" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T4" data-q="t4 số thẻ nfc phải là số thập phân xác nhận chặn thẻ sai định dạng (chỉ chữ số, tối đa 32 chữ số)." id="c-T4">
+<div class="head"><span class="chev">▸</span><code class="cid">T4</code><b>Số thẻ NFC phải là số thập phân</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận chặn thẻ sai định dạng (chỉ chữ số, tối đa 32 chữ số).</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận chặn thẻ sai định dạng (chỉ chữ số, tối đa 32 chữ số).</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Thêm tài xế với số thẻ "ABC123"</li><li>Thêm tài xế với số thẻ có chứa dấu hai chấm, ví dụ "67:26:D6:95"</li><li>Thêm tài xế với số thẻ dài hơn 32 chữ số</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cả ba lần đều bị từ chối với lỗi dữ liệu không hợp lệ</li><li>Không tạo tài xế nào</li><li>Ghi chú: phải đổi UID sang số thập phân trước (xem README dev-console)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T4" value="pass"> Đạt</label><label><input type="radio" name="r-T4" value="fail"> Không đạt</label><label><input type="radio" name="r-T4" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T4" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T5" data-q="t5 trùng thẻ nfc với xe hoặc tài xế khác xác nhận một số thẻ chỉ gán cho một đối tượng đang hoạt động." id="c-T5">
+<div class="head"><span class="chev">▸</span><code class="cid">T5</code><b>Trùng thẻ NFC với xe hoặc tài xế khác</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận một số thẻ chỉ gán cho một đối tượng đang hoạt động.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận một số thẻ chỉ gán cho một đối tượng đang hoạt động.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã có tài xế hoặc xe đang dùng thẻ N</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Thêm tài xế mới với đúng số thẻ N</li><li>Thử cả khi N đang thuộc về một xe, và khi N thuộc về một tài xế khác</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Bị từ chối (xung đột), thông báo thẻ NFC đã được gán cho xe hoặc tài xế khác</li><li>Tài xế cũ giữ nguyên thẻ, không có tài xế mới</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T5" value="pass"> Đạt</label><label><input type="radio" name="r-T5" value="fail"> Không đạt</label><label><input type="radio" name="r-T5" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T5" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T6" data-q="t6 sửa hồ sơ tài xế xác nhận sửa tên, sđt và ghi chú, và thay đổi được đẩy xuống máy chấm công." id="c-T6">
+<div class="head"><span class="chev">▸</span><code class="cid">T6</code><b>Sửa hồ sơ tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận sửa tên, SĐT và ghi chú, và thay đổi được đẩy xuống máy chấm công.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận sửa tên, SĐT và ghi chú, và thay đổi được đẩy xuống máy chấm công.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có một tài xế đang hoạt động (ví dụ từ T1)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Mở menu thao tác của tài xế, chọn "Sửa hồ sơ"</li><li>Đổi Họ và tên và SĐT, bấm lưu</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo "Cập nhật hồ sơ tài xế thành công"</li><li>Danh sách hiện tên và SĐT mới</li><li>Hồ sơ trên máy chấm công được cập nhật tên mới (UpsertPerson)</li><li>Mã tài xế không đổi</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T6" value="pass"> Đạt</label><label><input type="radio" name="r-T6" value="fail"> Không đạt</label><label><input type="radio" name="r-T6" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T6" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T7" data-q="t7 đổi số thẻ nfc của tài xế xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được." id="c-T7">
+<div class="head"><span class="chev">▸</span><code class="cid">T7</code><b>Đổi số thẻ NFC của tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Tài xế đã có thẻ A</li><li>Thẻ B chưa ai dùng</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Sửa hồ sơ tài xế, đổi số thẻ từ A sang B (hoặc dùng chức năng gán thẻ nếu có)</li><li>Lưu</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cột Thẻ NFC hiện B</li><li>Máy chấm công: thẻ A bị xóa, thẻ B được thêm (đúng thứ tự người trước, thẻ sau)</li><li>Quẹt thẻ A không còn nhận, quẹt thẻ B nhận</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T7" value="pass"> Đạt</label><label><input type="radio" name="r-T7" value="fail"> Không đạt</label><label><input type="radio" name="r-T7" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T7" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T8" data-q="t8 thu hồi thẻ nfc của tài xế xác nhận thu hồi thẻ làm tài xế không còn quẹt được." id="c-T8">
+<div class="head"><span class="chev">▸</span><code class="cid">T8</code><b>Thu hồi thẻ NFC của tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận thu hồi thẻ làm tài xế không còn quẹt được.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận thu hồi thẻ làm tài xế không còn quẹt được.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Tài xế có thẻ</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Mở hồ sơ tài xế, chọn thu hồi thẻ</li><li>Xác nhận</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cột Thẻ NFC trống</li><li>Thẻ bị xóa khỏi máy chấm công</li><li>Hồ sơ tài xế vẫn còn</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T8" value="pass"> Đạt</label><label><input type="radio" name="r-T8" value="fail"> Không đạt</label><label><input type="radio" name="r-T8" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T8" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T9" data-q="t9 tạm khóa tài xế xác nhận khóa tài xế thì không đổ được nữa và máy chấm công gỡ người đó." id="c-T9">
+<div class="head"><span class="chev">▸</span><code class="cid">T9</code><b>Tạm khóa tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận khóa tài xế thì không đổ được nữa và máy chấm công gỡ người đó.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận khóa tài xế thì không đổ được nữa và máy chấm công gỡ người đó.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Tài xế đang "Đang làm việc"</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Tạm khóa tài xế"</li><li>Hộp xác nhận bấm "Khóa tài xế"</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trạng thái đổi thành "Tạm khóa"</li><li>Người bị gỡ khỏi máy chấm công (không để máy báo hợp lệ cho người đã khóa)</li><li>Quẹt thẻ của tài xế bị từ chối</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T9" value="pass"> Đạt</label><label><input type="radio" name="r-T9" value="fail"> Không đạt</label><label><input type="radio" name="r-T9" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T9" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T10" data-q="t10 mở khóa tài xế xác nhận mở khóa đưa tài xế trở lại hoạt động." id="c-T10">
+<div class="head"><span class="chev">▸</span><code class="cid">T10</code><b>Mở khóa tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận mở khóa đưa tài xế trở lại hoạt động.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận mở khóa đưa tài xế trở lại hoạt động.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Tài xế đang "Tạm khóa" (sau T9)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Mở khóa hoạt động"</li><li>Bấm "Mở khóa"</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trạng thái về "Đang làm việc"</li><li>Người và thẻ được đẩy lại xuống máy chấm công</li><li>Quẹt thẻ nhận lại</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T10" value="pass"> Đạt</label><label><input type="radio" name="r-T10" value="fail"> Không đạt</label><label><input type="radio" name="r-T10" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T10" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T11" data-q="t11 xóa tài xế xác nhận xóa là xóa mềm: biến khỏi danh mục, thẻ được giải phóng, máy chấm công gỡ người." id="c-T11">
+<div class="head"><span class="chev">▸</span><code class="cid">T11</code><b>Xóa tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận xóa là xóa mềm: biến khỏi danh mục, thẻ được giải phóng, máy chấm công gỡ người.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận xóa là xóa mềm: biến khỏi danh mục, thẻ được giải phóng, máy chấm công gỡ người.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có tài xế không còn dùng (ví dụ "Tài xế Test 01")</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Xóa hồ sơ"</li><li>Xác nhận xóa</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo "Đã xóa tài xế khỏi danh mục"</li><li>Tài xế biến khỏi danh sách</li><li>Thẻ của tài xế được giải phóng</li><li>Người, thẻ, mặt bị xóa khỏi máy chấm công (theo thứ tự mặt, thẻ, người)</li><li>Phiên đổ cũ của tài xế vẫn còn trong lịch sử (Phiên đổ &amp; Cấp phát)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T11" value="pass"> Đạt</label><label><input type="radio" name="r-T11" value="fail"> Không đạt</label><label><input type="radio" name="r-T11" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T11" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T12" data-q="t12 dùng lại thẻ của tài xế đã xóa xác nhận thẻ được giải phóng sau khi xóa." id="c-T12">
+<div class="head"><span class="chev">▸</span><code class="cid">T12</code><b>Dùng lại thẻ của tài xế đã xóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận thẻ được giải phóng sau khi xóa.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận thẻ được giải phóng sau khi xóa.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã xóa tài xế ở T11, biết số thẻ N của họ</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo tài xế mới với số thẻ N</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Tạo thành công, không báo trùng thẻ</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T12" value="pass"> Đạt</label><label><input type="radio" name="r-T12" value="fail"> Không đạt</label><label><input type="radio" name="r-T12" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T12" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T13" data-q="t13 tìm kiếm, lọc và phân trang tài xế xác nhận tìm theo mã, họ tên, sđt, lọc theo trạng thái và phân trang." id="c-T13">
+<div class="head"><span class="chev">▸</span><code class="cid">T13</code><b>Tìm kiếm, lọc và phân trang tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tìm theo mã, họ tên, SĐT, lọc theo trạng thái và phân trang.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tìm theo mã, họ tên, SĐT, lọc theo trạng thái và phân trang.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có từ 16 tài xế trở lên</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Gõ mã tài xế vào ô tìm kiếm</li><li>Gõ một phần họ tên, rồi một phần SĐT</li><li>Lọc theo "Đang làm việc", "Tạm khóa", "Nghỉ việc"</li><li>Đổi số dòng mỗi trang và sang trang 2</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Kết quả khớp từ khóa, đủ ở mọi trang</li><li>Bộ lọc trạng thái đúng</li><li>Dòng "Hiển thị x–y trên z bản ghi" đúng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T13" value="pass"> Đạt</label><label><input type="radio" name="r-T13" value="fail"> Không đạt</label><label><input type="radio" name="r-T13" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T13" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T14" data-q="t14 ảnh khuôn mặt của tài xế xác nhận tải ảnh mặt hợp lệ và chặn ảnh sai." id="c-T14">
+<div class="head"><span class="chev">▸</span><code class="cid">T14</code><b>Ảnh khuôn mặt của tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tải ảnh mặt hợp lệ và chặn ảnh sai.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tải ảnh mặt hợp lệ và chặn ảnh sai.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có tài xế</li><li>Một ảnh JPG hoặc PNG chính diện, nền sáng; một file không phải ảnh</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Sửa hồ sơ, "Chọn ảnh", chọn ảnh hợp lệ, lưu</li><li>Thử chọn file không phải ảnh</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cột Khuôn mặt hiện "Đã đăng ký", bấm xem được ảnh lớn</li><li>File không phải ảnh bị từ chối</li><li>Ảnh mặt được đẩy xuống máy chấm công (UpsertFace). Ghi chú: tên phần multipart của FDSetUp chưa được kiểm trên máy thật</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T14" value="pass"> Đạt</label><label><input type="radio" name="r-T14" value="fail"> Không đạt</label><label><input type="radio" name="r-T14" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T14" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T15" data-q="t15 nhập và xuất excel tài xế xác nhận nhập hàng loạt và xuất danh sách." id="c-T15">
+<div class="head"><span class="chev">▸</span><code class="cid">T15</code><b>Nhập và xuất Excel tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận nhập hàng loạt và xuất danh sách.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận nhập hàng loạt và xuất danh sách.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>File Excel mẫu (lấy từ "Nhập từ Excel"), trong đó có một dòng lỗi cố ý (thiếu họ tên, hoặc thẻ trùng)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Bấm "Nhập từ Excel", chọn file</li><li>Đọc kết quả báo về</li><li>Bấm "Xuất Excel" và mở file</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Dòng hợp lệ được tạo, dòng lỗi được báo rõ dòng nào, lý do gì</li><li>Không tạo trùng khi nhập lại cùng file</li><li>File xuất có đủ cột và đúng số dòng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T15" value="pass"> Đạt</label><label><input type="radio" name="r-T15" value="fail"> Không đạt</label><label><input type="radio" name="r-T15" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T15" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="T16" data-q="t16 phân quyền tài xế xác nhận tài khoản không đủ quyền không sửa được dữ liệu." id="c-T16">
+<div class="head"><span class="chev">▸</span><code class="cid">T16</code><b>Phân quyền tài xế</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tài khoản không đủ quyền không sửa được dữ liệu.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tài khoản không đủ quyền không sửa được dữ liệu.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Một tài khoản chỉ có quyền xem tài xế (không có create, update, delete)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Đăng nhập bằng tài khoản đó, vào menu "Tài xế &amp; Nhận diện" (http://localhost:3000/drivers)</li><li>Tìm các nút Thêm, Sửa, Khóa, Xóa</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Xem được danh sách</li><li>Các nút Thêm, Sửa, Khóa, Xóa bị ẩn, hoặc server trả 403 nếu gọi thẳng API</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-T16" value="pass"> Đạt</label><label><input type="radio" name="r-T16" value="fail"> Không đạt</label><label><input type="radio" name="r-T16" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="T16" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div></section><section id="g-X"><h2><span class="num">X</span>Xe</h2><p class="muted">CRUD xe: tạo, kiểm tra dữ liệu, sửa, thẻ NFC, khóa quyền đổ, xóa, dùng chung mọi trạm, tìm kiếm, phân quyền.</p><div class="case todo collapsed" data-s="todo" data-id="X1" data-q="x1 tạo xe đủ thông tin xác nhận khai báo xe với biển số, nhiên liệu, loại xe và thẻ nfc." id="c-X1">
+<div class="head"><span class="chev">▸</span><code class="cid">X1</code><b>Tạo xe đủ thông tin</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận khai báo xe với biển số, nhiên liệu, loại xe và thẻ NFC.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận khai báo xe với biển số, nhiên liệu, loại xe và thẻ NFC.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li><li>Số thẻ NFC chưa ai dùng (ví dụ 2514210359)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Vào menu "Danh mục Xe" (http://localhost:3000/vehicles)</li><li>Bấm "Thêm xe mới"</li><li>Nhập Biển số "25A-251.11", chọn Loại nhiên liệu, Loại phương tiện, nhập Số thẻ NFC</li><li>Bấm "Tạo phương tiện"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo "Khai báo phương tiện thành công"</li><li>Xe xuất hiện trong danh sách, mã dạng XE2026xxxx do hệ thống sinh, trạng thái "Hoạt động"</li><li>Form KHÔNG còn ô chọn trạm xăng được phép (xe dùng chung mọi trạm)</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X1" value="pass"> Đạt</label><label><input type="radio" name="r-X1" value="fail"> Không đạt</label><label><input type="radio" name="r-X1" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X1" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X2" data-q="x2 biển số và thẻ nfc bắt buộc xác nhận không tạo được xe thiếu biển số hoặc thẻ." id="c-X2">
+<div class="head"><span class="chev">▸</span><code class="cid">X2</code><b>Biển số và thẻ NFC bắt buộc</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận không tạo được xe thiếu biển số hoặc thẻ.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận không tạo được xe thiếu biển số hoặc thẻ.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo xe để trống Biển số</li><li>Tạo xe có biển số nhưng để trống Số thẻ NFC</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cả hai lần bị từ chối, báo lỗi ở ô thiếu</li><li>Không có xe nào được thêm</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X2" value="pass"> Đạt</label><label><input type="radio" name="r-X2" value="fail"> Không đạt</label><label><input type="radio" name="r-X2" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X2" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X3" data-q="x3 trùng biển số xác nhận biển số duy nhất, không phân biệt hoa thường." id="c-X3">
+<div class="head"><span class="chev">▸</span><code class="cid">X3</code><b>Trùng biển số</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận biển số duy nhất, không phân biệt hoa thường.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận biển số duy nhất, không phân biệt hoa thường.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã có xe biển số 25A-251.11</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo xe mới với biển số "25a-251.11" (chữ thường) và thẻ khác</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Bị từ chối, báo biển số đã được đăng ký cho xe khác</li><li>Không tạo xe</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X3" value="pass"> Đạt</label><label><input type="radio" name="r-X3" value="fail"> Không đạt</label><label><input type="radio" name="r-X3" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X3" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X4" data-q="x4 trùng thẻ nfc của xe xác nhận thẻ chỉ gán cho một đối tượng." id="c-X4">
+<div class="head"><span class="chev">▸</span><code class="cid">X4</code><b>Trùng thẻ NFC của xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận thẻ chỉ gán cho một đối tượng.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận thẻ chỉ gán cho một đối tượng.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Một số thẻ N đang thuộc về xe hoặc tài xế khác</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo xe mới với số thẻ N</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Bị từ chối, báo thẻ NFC đã được gán cho xe hoặc tài xế khác</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X4" value="pass"> Đạt</label><label><input type="radio" name="r-X4" value="fail"> Không đạt</label><label><input type="radio" name="r-X4" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X4" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X5" data-q="x5 thẻ nfc của xe phải là số thập phân xác nhận chặn thẻ sai định dạng." id="c-X5">
+<div class="head"><span class="chev">▸</span><code class="cid">X5</code><b>Thẻ NFC của xe phải là số thập phân</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận chặn thẻ sai định dạng.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận chặn thẻ sai định dạng.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đăng nhập ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo xe với số thẻ "ABC123"</li><li>Tạo xe với số thẻ chứa dấu hai chấm "37:CE:DB:95"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cả hai lần bị từ chối vì thẻ không phải số thập phân</li><li>Đổi UID sang thập phân (37:CE:DB:95 thành 2514210359) thì tạo được</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X5" value="pass"> Đạt</label><label><input type="radio" name="r-X5" value="fail"> Không đạt</label><label><input type="radio" name="r-X5" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X5" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X6" data-q="x6 sửa thông tin xe xác nhận sửa biển số, nhiên liệu, loại xe, ghi chú và chặn trùng biển số." id="c-X6">
+<div class="head"><span class="chev">▸</span><code class="cid">X6</code><b>Sửa thông tin xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận sửa biển số, nhiên liệu, loại xe, ghi chú và chặn trùng biển số.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận sửa biển số, nhiên liệu, loại xe, ghi chú và chặn trùng biển số.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có ít nhất hai xe A và B</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác của xe A, chọn "Sửa thông tin"</li><li>Đổi loại nhiên liệu và ghi chú, lưu</li><li>Sửa lần nữa, đổi biển số của A thành biển số của B</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Lần đổi nhiên liệu thành công, danh sách hiện nhiên liệu mới</li><li>Đổi sang biển số đã dùng bị từ chối</li><li>Thay đổi được đồng bộ xuống Rust (danh mục xe cập nhật)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X6" value="pass"> Đạt</label><label><input type="radio" name="r-X6" value="fail"> Không đạt</label><label><input type="radio" name="r-X6" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X6" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X7" data-q="x7 gán hoặc đổi thẻ nfc của xe xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được." id="c-X7">
+<div class="head"><span class="chev">▸</span><code class="cid">X7</code><b>Gán hoặc đổi thẻ NFC của xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận đổi thẻ: thẻ cũ hết hiệu lực, thẻ mới dùng được.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Xe đã có thẻ A</li><li>Thẻ B chưa ai dùng</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Gán / Đổi thẻ NFC"</li><li>Nhập số thẻ B, bấm "Lưu thẻ NFC"</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cột Thẻ NFC hiện B</li><li>Máy chấm công xóa thẻ A và thêm thẻ B</li><li>Quẹt thẻ A không còn nhận, quẹt thẻ B nhận</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X7" value="pass"> Đạt</label><label><input type="radio" name="r-X7" value="fail"> Không đạt</label><label><input type="radio" name="r-X7" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X7" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X8" data-q="x8 thu hồi thẻ nfc của xe xác nhận thu hồi thẻ làm xe không quẹt được nữa." id="c-X8">
+<div class="head"><span class="chev">▸</span><code class="cid">X8</code><b>Thu hồi thẻ NFC của xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận thu hồi thẻ làm xe không quẹt được nữa.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận thu hồi thẻ làm xe không quẹt được nữa.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Xe có thẻ</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, "Gán / Đổi thẻ NFC", chọn "Thu hồi thẻ"</li><li>Xác nhận</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Xe không còn thẻ</li><li>Thẻ bị xóa khỏi máy chấm công</li><li>Xe vẫn còn trong danh mục</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X8" value="pass"> Đạt</label><label><input type="radio" name="r-X8" value="fail"> Không đạt</label><label><input type="radio" name="r-X8" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X8" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X9" data-q="x9 khóa quyền đổ của xe xác nhận khóa xe thì trụ bơm từ chối cấp phát." id="c-X9">
+<div class="head"><span class="chev">▸</span><code class="cid">X9</code><b>Khóa quyền đổ của xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận khóa xe thì trụ bơm từ chối cấp phát.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận khóa xe thì trụ bơm từ chối cấp phát.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Xe "Hoạt động"</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Khóa quyền đổ"</li><li>Hộp xác nhận bấm "Khóa xe"</li><li>Quẹt thẻ xe và thẻ một tài xế hợp lệ tại trụ</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trạng thái xe đổi thành khóa</li><li>Trụ bơm từ chối cấp phát cho xe này (ghi nhận quẹt bị từ chối)</li><li>Xe khác không bị ảnh hưởng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X9" value="pass"> Đạt</label><label><input type="radio" name="r-X9" value="fail"> Không đạt</label><label><input type="radio" name="r-X9" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X9" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X10" data-q="x10 mở khóa quyền đổ của xe xác nhận mở khóa đưa xe trở lại bình thường." id="c-X10">
+<div class="head"><span class="chev">▸</span><code class="cid">X10</code><b>Mở khóa quyền đổ của xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận mở khóa đưa xe trở lại bình thường.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận mở khóa đưa xe trở lại bình thường.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Xe đang bị khóa (sau X9)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn "Mở khóa quyền đổ"</li><li>Bấm "Mở khóa"</li><li>Quẹt lại tại trụ</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trạng thái về "Hoạt động"</li><li>Trụ cho phép cấp phát lại</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X10" value="pass"> Đạt</label><label><input type="radio" name="r-X10" value="fail"> Không đạt</label><label><input type="radio" name="r-X10" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X10" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X11" data-q="x11 xóa xe xác nhận xóa mềm xe, thẻ tự thu hồi, biển số dùng lại được." id="c-X11">
+<div class="head"><span class="chev">▸</span><code class="cid">X11</code><b>Xóa xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận xóa mềm xe, thẻ tự thu hồi, biển số dùng lại được.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận xóa mềm xe, thẻ tự thu hồi, biển số dùng lại được.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có xe không còn dùng</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Menu thao tác, chọn xóa</li><li>Hộp "Xác nhận xóa phương tiện" bấm "Xóa phương tiện"</li><li>Tạo lại xe mới với đúng biển số và thẻ vừa xóa</li><li>Mở dev-console (quyền Administrator) hoặc xem bảng terminal_sync trong edge.db: có lệnh đẩy xuống máy chấm công tương ứng</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo "Đã xóa phương tiện khỏi danh mục"</li><li>Xe biến khỏi danh sách, thẻ tự động bị thu hồi</li><li>Thẻ bị xóa khỏi máy chấm công</li><li>Tạo lại với biển số và thẻ cũ thành công</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X11" value="pass"> Đạt</label><label><input type="radio" name="r-X11" value="fail"> Không đạt</label><label><input type="radio" name="r-X11" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X11" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X12" data-q="x12 xóa xe đã có lịch sử đổ xác nhận xóa xe không làm mất lịch sử phiên đổ." id="c-X12">
+<div class="head"><span class="chev">▸</span><code class="cid">X12</code><b>Xóa xe đã có lịch sử đổ</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận xóa xe không làm mất lịch sử phiên đổ.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận xóa xe không làm mất lịch sử phiên đổ.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Xe có ít nhất một phiên đổ (ví dụ XE20260039 hoặc xe của trạm 24/11)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Xóa xe đó</li><li>Vào "Phiên đổ &amp; Cấp phát" tìm phiên cũ của xe</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Xóa thành công (xóa mềm)</li><li>Phiên cũ vẫn hiện đúng biển số và lượng</li><li>Báo cáo tiêu hao không bị lỗi</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X12" value="pass"> Đạt</label><label><input type="radio" name="r-X12" value="fail"> Không đạt</label><label><input type="radio" name="r-X12" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X12" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X13" data-q="x13 xe dùng chung mọi trạm xác nhận sau khi bỏ gắn xe theo trạm, xe mới có ở mọi trạm." id="c-X13">
+<div class="head"><span class="chev">▸</span><code class="cid">X13</code><b>Xe dùng chung mọi trạm</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận sau khi bỏ gắn xe theo trạm, xe mới có ở mọi trạm.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận sau khi bỏ gắn xe theo trạm, xe mới có ở mọi trạm.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có ít nhất hai trạm, mỗi trạm có Rust và khóa API</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tạo xe mới</li><li>Chờ khoảng 1 phút để Rust của từng trạm đồng bộ</li><li>Xem danh mục xe ở máy trạm (dev-console, Người &amp; xe)</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Xe mới có mặt ở danh mục của mọi trạm</li><li>Quẹt thẻ xe ở trụ của trạm nào cũng không bị từ chối vì "chưa gán trạm"</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X13" value="pass"> Đạt</label><label><input type="radio" name="r-X13" value="fail"> Không đạt</label><label><input type="radio" name="r-X13" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X13" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X14" data-q="x14 tìm kiếm và lọc xe xác nhận tìm theo mã, biển số, ghi chú; lọc theo nhiên liệu và trạng thái." id="c-X14">
+<div class="head"><span class="chev">▸</span><code class="cid">X14</code><b>Tìm kiếm và lọc xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tìm theo mã, biển số, ghi chú; lọc theo nhiên liệu và trạng thái.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tìm theo mã, biển số, ghi chú; lọc theo nhiên liệu và trạng thái.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có từ 16 xe trở lên</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Tìm theo mã xe, rồi theo một phần biển số</li><li>Lọc theo một loại nhiên liệu</li><li>Lọc theo trạng thái</li><li>Sang trang 2</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Kết quả khớp từ khóa</li><li>Bộ lọc nhiên liệu và trạng thái đúng</li><li>Phân trang đúng</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X14" value="pass"> Đạt</label><label><input type="radio" name="r-X14" value="fail"> Không đạt</label><label><input type="radio" name="r-X14" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X14" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="X15" data-q="x15 phân quyền xe xác nhận tài khoản không đủ quyền không sửa được xe." id="c-X15">
+<div class="head"><span class="chev">▸</span><code class="cid">X15</code><b>Phân quyền xe</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận tài khoản không đủ quyền không sửa được xe.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận tài khoản không đủ quyền không sửa được xe.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Tài khoản chỉ có quyền xem xe</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Đăng nhập bằng tài khoản đó, vào menu "Danh mục Xe" (http://localhost:3000/vehicles)</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Xem được danh sách</li><li>Các nút Thêm, Sửa, Gán thẻ, Khóa, Xóa bị ẩn, hoặc server trả 403</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-X15" value="pass"> Đạt</label><label><input type="radio" name="r-X15" value="fail"> Không đạt</label><label><input type="radio" name="r-X15" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="X15" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div></section>
+</main>
+<script>(function(){
+const KEY='qa-crud-tai-xe-xe-v1';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const LBL={pass:['ok','Đạt'],fail:['bad','Không đạt'],todo:['off','Chưa kiểm']};
+let st='all',q='';
+const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}}
+function paint(c){
+  const id=c.dataset.id,r=saved[id]||{},s=r.s||'todo';
+  c.dataset.s=s;c.classList.remove('pass','fail','todo');c.classList.add(s);
+  const b=$('[data-badge]',c);b.className='badge '+LBL[s][0];b.textContent=LBL[s][1];
+  $('[data-at]',c).textContent=r.at||'';
+  const a=$('nav a.ci[data-open="'+id+'"]');a.classList.remove('pass','fail','todo');a.classList.add(s);
+  $$('input[type=radio]',c).forEach(x=>x.checked=x.value===s);
+  $('textarea',c).value=r.n||'';
+}
+function apply(){
+  const nq=norm(q);let shown=0;const n={pass:0,fail:0,todo:0};
+  $$('.case').forEach(c=>{
+    const s=c.dataset.s;n[s]++;
+    const ok=(st==='all'||st===s)&&(!nq||norm(c.dataset.q).includes(nq));
+    c.style.display=ok?'':'none';if(ok)shown++;
+    $('nav a.ci[data-open="'+c.dataset.id+'"]').style.display=ok?'':'none';
+  });
+  $('#n-all').textContent=$$('.case').length;$('#n-pass').textContent=n.pass;$('#n-fail').textContent=n.fail;$('#n-todo').textContent=n.todo;
+  $('#count').textContent=shown+' / '+$$('.case').length+' test case';
+}
+$$('.case').forEach(c=>{
+  const id=c.dataset.id;
+  $$('input[type=radio]',c).forEach(x=>x.addEventListener('change',()=>{
+    saved[id]=Object.assign(saved[id]||{},{s:x.value,at:x.value==='todo'?'':new Date().toLocaleString('vi-VN')});persist();paint(c);apply();
+  }));
+  $('textarea',c).addEventListener('input',e=>{saved[id]=Object.assign(saved[id]||{},{n:e.target.value});persist()});
+  $('.head',c).addEventListener('click',e=>{if(e.target.closest('a,input,label'))return;c.classList.toggle('collapsed')});
+  paint(c);
+});
+$$('#st button').forEach(b=>b.addEventListener('click',()=>{st=b.dataset.v;$$('#st button').forEach(x=>x.classList.toggle('on',x===b));apply()}));
+$('#q').addEventListener('input',e=>{q=e.target.value;apply()});
+const setAll=o=>$$('.case').forEach(c=>c.classList.toggle('collapsed',!o));
+$('#openall').addEventListener('click',()=>setAll(true));$('#closeall').addEventListener('click',()=>setAll(false));
+$('#clear').addEventListener('click',()=>{if(confirm('Xóa toàn bộ kết quả và ghi chú đã nhập?')){saved={};persist();$$('.case').forEach(paint);apply()}});
+$$('a[href^="#c-"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const c=$('#c-'+a.getAttribute('href').slice(3));if(!c)return;c.classList.remove('collapsed');c.scrollIntoView({behavior:'smooth',block:'start'});document.body.classList.remove('menu-open')}));
+$('#menubtn').addEventListener('click',()=>document.body.classList.toggle('menu-open'));
+apply();
+})();</script></body></html>

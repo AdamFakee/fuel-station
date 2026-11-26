@@ -1,0 +1,370 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test case: setup trạm xăng và gắn khóa API</title><style>  :root {
+    --primary: #1f4e79; --primary-hover: #1a3f62; --primary-active: #16324d;
+    --primary-subtle: #f1f6fb; --primary-subtle-fg: #1a3f62; --primary-border: #c3d9ec;
+    --background: #f6f8f9; --foreground: #0f172a; --card: #fff;
+    --muted: #f1f5f9; --muted-fg: #475569; --border: #e2e8f0; --border-strong: #94a3b8;
+    --success: #15803d; --success-subtle: #f0fdf4; --success-fg: #166534; --success-border: #bbf7d0;
+    --warning: #b45309; --warning-subtle: #fffbeb; --warning-fg: #92400e; --warning-border: #fde68a;
+    --info: #1d4ed8; --info-subtle: #eff6ff; --info-fg: #1e40af; --info-border: #bfdbfe;
+    --destructive: #b91c1c; --destructive-subtle: #fef2f2; --destructive-fg: #991b1b; --destructive-border: #fecaca;
+    --sidebar: #1f4e79; --sidebar-fg: #e6eef7; --sidebar-primary: #9cc9f2; --sidebar-accent: #2f6aa3;
+    --sidebar-muted: #b4c9de; --sidebar-border: #2c5f8f;
+    --code-bg: #0c2a47; --code-fg: #e6eef7;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; font: 15px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--background); color: var(--foreground); }
+  aside { position: fixed; inset: 0 auto 0 0; width: 292px; background: var(--sidebar); color: var(--sidebar-fg); display: flex; flex-direction: column; overflow-y: auto; }
+  .brand { padding: 18px 20px; border-bottom: 1px solid var(--sidebar-border); }
+  .brand b { display: block; font-size: 15px; }
+  .brand span { font: 12px ui-monospace, Consolas, monospace; color: var(--sidebar-muted); }
+  nav { padding: 10px 10px 24px; }
+  nav .group { margin: 14px 10px 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--sidebar-muted); }
+  nav a { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--sidebar-fg); text-decoration: none; font-size: 14px; }
+  nav a:hover { background: rgba(255,255,255,.08); }
+  nav a.on { background: var(--sidebar-accent); color: #fff; font-weight: 600; }
+  nav a i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+  nav a .cnt { margin-left: auto; font-size: 12px; color: var(--sidebar-muted); }
+  main { margin-left: 292px; padding: 32px 40px 80px; max-width: 1120px; }
+  .hero { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 26px 28px; margin-bottom: 24px; }
+  .hero h1 { margin: 0 0 6px; font-size: 26px; color: var(--primary-active); letter-spacing: -.01em; }
+  .hero p { margin: 0 0 14px; color: var(--muted-fg); }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--muted); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 12px; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .04em; }
+  .stat.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); }
+  .stat.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); }
+  .stat.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters button { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .filters button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  section { margin-bottom: 28px; }
+  h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 20px; color: var(--primary-active); }
+  h2 .num { width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  h3 { margin: 18px 0 8px; font-size: 15px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 14px; }
+  p { margin: 0 0 10px; } ul, ol { margin: 0; padding-left: 20px; } li { margin: 2px 0; }
+  .muted { color: var(--muted-fg); }
+  code { font-family: ui-monospace, Consolas, "SF Mono", monospace; font-size: 13px; background: var(--primary-subtle); color: var(--primary-subtle-fg); padding: 1px 6px; border-radius: 5px; }
+  pre { margin: 0; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .note { display: flex; gap: 12px; border: 1px solid; border-radius: 10px; padding: 10px 14px; margin: 10px 0; font-size: 14px; }
+  .note .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .note.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); } .note.warn .ic { background: var(--warning); }
+  .note.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); } .note.bad .ic { background: var(--destructive); }
+  .badge { display: inline-flex; align-items: center; border: 1px solid; border-radius: 5px; padding: 1px 8px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .badge.ok { background: var(--success-subtle); border-color: var(--success-border); color: var(--success-fg); }
+  .badge.warn { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning-fg); }
+  .badge.bad { background: var(--destructive-subtle); border-color: var(--destructive-border); color: var(--destructive-fg); }
+  .badge.info { background: var(--primary-subtle); border-color: var(--primary-border); color: var(--primary-subtle-fg); }
+  .badge.off { background: var(--muted); border-color: var(--border); color: var(--muted-fg); }
+  .tw { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin: 4px 0; background: var(--card); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; background: var(--muted); color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 10px 14px; white-space: nowrap; }
+  td { padding: 9px 14px; border-top: 1px solid var(--border); vertical-align: top; }
+  thead + tbody tr:first-child td { border-top: 0; } tbody:first-child tr:first-child td { border-top: 0; }
+  .case { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--border-strong); border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; }
+  .case.pass { border-left-color: var(--success); } .case.fail { border-left-color: var(--destructive); } .case.info { border-left-color: var(--warning); }
+  .case .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .case .head b { flex: 1; min-width: 200px; }
+  .case .at { font-size: 12px; color: var(--muted-fg); }
+  .cid { font-weight: 600; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 10px; margin: 6px 0; font-size: 14px; }
+  .kv > b { color: var(--muted-fg); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding-top: 2px; }
+  details { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 8px 0; }
+  details summary { cursor: pointer; padding: 8px 14px; font-weight: 600; font-size: 13.5px; list-style: none; }
+  details summary::before { content: "▸ "; color: var(--primary); } details[open] summary::before { content: "▾ "; }
+  details .body { padding: 0 14px 12px; }
+  .retest { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted-fg); cursor: pointer; }
+  @media (max-width: 960px) { aside { position: static; width: auto; } nav { display: none; } main { margin-left: 0; padding: 20px 16px 60px; } .stats { grid-template-columns: repeat(2, 1fr); } .kv { grid-template-columns: 1fr; gap: 2px; } }
+  @media print { aside { display: none; } main { margin: 0; max-width: none; } .filters, .retest { display: none; } }
+
+  .mono { font: 12px ui-monospace, Consolas, monospace; color: var(--muted-fg); }
+
+  /* ---- thanh công cụ dính trên cùng, menu danh sách case, thẻ thu gọn ---- */
+  .toolbar { position: sticky; top: 0; z-index: 20; background: rgba(246,248,249,.97); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 0 0 20px; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+  .toolbar .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  .toolbar input[type=search] { flex: 1; min-width: 220px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 14px; background: #fff; }
+  .toolbar input[type=search]:focus { outline: 2px solid var(--primary-border); border-color: var(--primary); }
+  .toolbar button { border: 1px solid var(--border-strong); background: #fff; border-radius: 8px; padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .toolbar button:hover { background: var(--primary-subtle); }
+  .toolbar button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .toolbar .lbl { width: 64px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-fg); }
+  .toolbar .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  #count { font-size: 13px; color: var(--muted-fg); white-space: nowrap; }
+  .case .head { cursor: pointer; }
+  .case .head:hover b { color: var(--primary); }
+  .case .chev { color: var(--primary); width: 14px; transition: transform .15s; display: inline-block; }
+  .case:not(.collapsed) .chev { transform: rotate(90deg); }
+  .case .sum { font-size: 13px; color: var(--muted-fg); margin: -2px 0 2px 24px; }
+  .case:not(.collapsed) .sum { display: none; }
+  .case.collapsed .cbody { display: none; }
+  .case.collapsed { padding-bottom: 10px; }
+  .case.rt { opacity: .62; }
+  nav details.ng { margin: 2px 0; }
+  nav details.ng > summary { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; list-style: none; }
+  nav details.ng > summary::-webkit-details-marker { display: none; }
+  nav details.ng > summary:hover { background: rgba(255,255,255,.08); }
+  nav details.ng > summary i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.14); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+  nav details.ng > summary .cnt { margin-left: auto; font-size: 12px; color: var(--sidebar-muted); }
+  nav a.ci { padding: 4px 10px 4px 22px; font-size: 12.5px; gap: 6px; line-height: 1.35; }
+  nav a.ci code { background: none; color: var(--sidebar-primary); padding: 0; font-size: 12px; flex: none; }
+  nav a.ci .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sidebar-muted); flex: none; }
+  nav a.ci.pass .dot { background: #4ade80; } nav a.ci.fail .dot { background: #f87171; } nav a.ci.info .dot { background: #fbbf24; }
+  #menubtn { display: none; margin-top: 10px; border: 1px solid var(--sidebar-border); background: rgba(255,255,255,.1); color: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  @media (max-width: 960px) {
+    aside { position: sticky; top: 0; z-index: 30; max-height: 100vh; }
+    #menubtn { display: inline-block; }
+    nav { display: none; }
+    body.menu-open nav { display: block; max-height: 70vh; overflow-y: auto; }
+    .toolbar { top: 70px; }
+  }
+  @media (max-width: 960px) {
+    .brand { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; }
+    .brand span { display: none; }
+    .brand b { font-size: 14px; }
+    #menubtn { margin-top: 0; padding: 4px 12px; }
+    .toolbar { top: 52px; padding: 8px 10px; }
+    .toolbar .lbl { display: none; }
+    .toolbar input[type=search] { min-width: 140px; }
+    main { padding-top: 16px; }
+  }
+  nav details.ng { background: transparent; border: 0; border-radius: 8px; margin: 2px 0; }
+  nav details.ng > summary { color: var(--sidebar-fg); font-weight: 500; }
+  nav details.ng > summary::before { content: none !important; }
+  nav details.ng[open] > summary { background: rgba(255,255,255,.08); }
+  nav details.ng > summary::after { content: "▸"; color: var(--sidebar-muted); font-size: 11px; margin-left: 6px; }
+  nav details.ng[open] > summary::after { content: "▾"; }
+  nav details.ng .cnt { margin-left: auto; }
+
+.case.todo{border-left-color:var(--border-strong)}
+.case.fail{border-left-color:var(--destructive)}
+.res .rb{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px}
+.res label{cursor:pointer}
+.res textarea{width:100%;min-height:64px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font:13px/1.5 inherit;background:#fff}
+nav a.ci.fail .dot{background:var(--destructive)}
+nav a.ci.todo .dot{background:var(--border-strong)}
+</style></head><body>
+<aside><div class="brand"><b>Fuel Station System</b><span>Test case setup trạm</span><button id="menubtn" type="button">☰ Menu</button></div><nav><div class="group">Setup trạm xăng</div><a class="ci todo" href="#c-S1" data-open="S1"><span class="dot"></span><code>S1</code> Trạm mới, chưa có khóa API</a><a class="ci todo" href="#c-S2" data-open="S2"><span class="dot"></span><code>S2</code> Cấp khóa API lần đầu</a><a class="ci todo" href="#c-S3" data-open="S3"><span class="dot"></span><code>S3</code> Cài edge-service lần đầu và gắn khóa</a><a class="ci todo" href="#c-S4" data-open="S4"><span class="dot"></span><code>S4</code> Trạm báo Online sau khi gắn khóa</a><a class="ci todo" href="#c-S5" data-open="S5"><span class="dot"></span><code>S5</code> Danh mục về đúng sau khi gắn khóa</a><a class="ci todo" href="#c-S6" data-open="S6"><span class="dot"></span><code>S6</code> Kiểm tra kết nối bằng dev-console</a><a class="ci todo" href="#c-S7" data-open="S7"><span class="dot"></span><code>S7</code> Nhập sai khóa API</a><a class="ci todo" href="#c-S8" data-open="S8"><span class="dot"></span><code>S8</code> Sai địa chỉ server hoặc backend tắt</a><a class="ci todo" href="#c-S9" data-open="S9"><span class="dot"></span><code>S9</code> Dán khóa có khoảng trắng hoặc xuống dòng</a><a class="ci todo" href="#c-S10" data-open="S10"><span class="dot"></span><code>S10</code> Cấp lại khóa: khóa cũ hết hiệu lực</a><a class="ci todo" href="#c-S11" data-open="S11"><span class="dot"></span><code>S11</code> Cập nhật khóa mới vào máy trạm</a><a class="ci todo" href="#c-S12" data-open="S12"><span class="dot"></span><code>S12</code> Thu hồi khóa API</a><a class="ci todo" href="#c-S13" data-open="S13"><span class="dot"></span><code>S13</code> Khởi động lại dịch vụ và máy giữ nguyên khóa</a><a class="ci todo" href="#c-S14" data-open="S14"><span class="dot"></span><code>S14</code> Khóa của trạm này không đọc được dữ liệu trạm khác</a><a class="ci todo" href="#c-S15" data-open="S15"><span class="dot"></span><code>S15</code> Trạm ngừng hoạt động và hoạt động lại</a><a class="ci todo" href="#c-S16" data-open="S16"><span class="dot"></span><code>S16</code> Chỉ ADMIN được cấp, cấp lại, thu hồi khóa</a><a class="ci todo" href="#c-S17" data-open="S17"><span class="dot"></span><code>S17</code> Tệp edge.conf bị hạn chế quyền đọc</a></nav></aside>
+<main><div class="hero" id="tong-quan"><h1>Test case: setup trạm xăng và gắn khóa API</h1>
+<p>Kiểm tra thực tế trên máy này: cấp khóa API cho trạm trên admin, cài <code>edge-service</code> và dev-console, gắn khóa, trạm lên Online, rồi các tình huống sai khóa, đổi khóa, thu hồi, mất kết nối. Môi trường: backend Go <code>http://localhost:8080</code>, admin <code>http://localhost:3000</code>. Mở từng case, làm theo các bước rồi chọn kết quả. Kết quả và ghi chú lưu ngay trong trình duyệt này (localStorage).</p>
+<div class="stats"><div class="stat"><b id="n-all">0</b><span>Tổng case</span></div><div class="stat ok"><b id="n-pass">0</b><span>Đạt</span></div><div class="stat bad"><b id="n-fail">0</b><span>Không đạt</span></div><div class="stat off"><b id="n-todo">0</b><span>Chưa kiểm</span></div></div></div>
+<div class="toolbar"><div class="row"><input id="q" type="search" placeholder="Tìm test case: mã (S3), tên, nội dung..."><span id="count"></span><button id="openall" type="button">Mở hết</button><button id="closeall" type="button">Thu hết</button><button id="clear" type="button">Xóa kết quả đã nhập</button></div><div class="row"><span class="lbl">Kết quả</span><span id="st" class="chips"><button data-v="all" class="on">Tất cả</button><button data-v="pass">Đạt</button><button data-v="fail">Không đạt</button><button data-v="todo">Chưa kiểm</button></span></div></div>
+<section id="g-S"><h2><span class="num">S</span>Setup trạm xăng và gắn khóa API</h2><p class="muted">S1 đến S6 là luồng setup chuẩn, làm lần lượt. S7 trở đi là các tình huống lỗi và vận hành, làm sau khi đã Online.</p><div class="case todo collapsed" data-s="todo" data-id="S1" data-q="s1 trạm mới, chưa có khóa api xác nhận trạm vừa khai báo trên admin hiển thị đúng trạng thái chưa gắn khóa." id="c-S1">
+<div class="head"><span class="chev">▸</span><code class="cid">S1</code><b>Trạm mới, chưa có khóa API</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận trạm vừa khai báo trên admin hiển thị đúng trạng thái chưa gắn khóa.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận trạm vừa khai báo trên admin hiển thị đúng trạng thái chưa gắn khóa.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Backend chạy ở http://localhost:8080, admin ở http://localhost:3000</li><li>Đăng nhập tài khoản ADMIN</li><li>Trạm xăng đã khai báo, đã có trụ và thiết bị</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Vào menu Giám sát &amp; Quản trị → Trạng thái trạm &amp; Đồng bộ</li><li>Tìm dòng trạm cần setup</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Dòng trạm hiện "chưa có khóa" (has_api_key = false)</li><li>Trạm không ở trạng thái Online</li><li>Có nút "Cấp khóa API"</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S1" value="pass"> Đạt</label><label><input type="radio" name="r-S1" value="fail"> Không đạt</label><label><input type="radio" name="r-S1" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S1" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S2" data-q="s2 cấp khóa api lần đầu xác nhận admin cấp được khóa cho trạm và khóa chỉ hiện một lần." id="c-S2">
+<div class="head"><span class="chev">▸</span><code class="cid">S2</code><b>Cấp khóa API lần đầu</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận admin cấp được khóa cho trạm và khóa chỉ hiện một lần.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận admin cấp được khóa cho trạm và khóa chỉ hiện một lần.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã qua S1</li><li>Tài khoản ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Bấm "Cấp khóa API" ở dòng trạm</li><li>Sao chép khóa hiển thị (dạng edge_...)</li><li>Đóng hộp thoại rồi mở lại chi tiết trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Cấp khóa thành công, khóa dạng edge_...</li><li>Sau khi đóng hộp thoại không xem lại được khóa gốc</li><li>Chi tiết trạm chỉ hiện 7 ký tự cuối của khóa</li><li>Server không lưu khóa gốc, chỉ lưu băm và 7 ký tự cuối</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S2" value="pass"> Đạt</label><label><input type="radio" name="r-S2" value="fail"> Không đạt</label><label><input type="radio" name="r-S2" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S2" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S3" data-q="s3 cài edge-service lần đầu và gắn khóa xác nhận cài mới trên máy trạm, nhập địa chỉ server và khóa api là chạy được." id="c-S3">
+<div class="head"><span class="chev">▸</span><code class="cid">S3</code><b>Cài edge-service lần đầu và gắn khóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận cài mới trên máy trạm, nhập địa chỉ server và khóa API là chạy được.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận cài mới trên máy trạm, nhập địa chỉ server và khóa API là chạy được.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Máy sạch: chưa có C:\ProgramData\FuelStation và dịch vụ FuelStationEdge</li><li>PowerShell chạy bằng quyền Administrator, đã có NSSM</li><li>Khóa API từ S2</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Vào thư mục deploy\windows của gói cài đặt</li><li>Chạy .\install.ps1 -ExePath ..\..\edge-service.exe -ConsoleExePath ..\..\dev-console.exe -Console yes</li><li>Ở hộp thoại: nhập địa chỉ server http://localhost:8080 và dán khóa API, bấm "Cài đặt"</li><li>Chạy Get-Service FuelStationEdge</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Script báo "Dich vu da chay (PID ...)"</li><li>Dịch vụ FuelStationEdge ở trạng thái Running, kiểu khởi động tự động</li><li>Có C:\ProgramData\FuelStation\edge.conf với server_url, token, cloud = http</li><li>Có edge.db, edge.pid, service.log trong thư mục data</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S3" value="pass"> Đạt</label><label><input type="radio" name="r-S3" value="fail"> Không đạt</label><label><input type="radio" name="r-S3" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S3" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S4" data-q="s4 trạm báo online sau khi gắn khóa xác nhận heartbeat của rust làm trạm chuyển sang online trên admin." id="c-S4">
+<div class="head"><span class="chev">▸</span><code class="cid">S4</code><b>Trạm báo Online sau khi gắn khóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận heartbeat của Rust làm trạm chuyển sang Online trên admin.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận heartbeat của Rust làm trạm chuyển sang Online trên admin.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã qua S3</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Đợi tối đa 30 giây</li><li>Tải lại trang Giám sát &amp; Quản trị → Trạng thái trạm &amp; Đồng bộ</li><li>Mở chi tiết trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trạm hiện Online, has_api_key = true</li><li>Thời điểm heartbeat gần nhất là vài chục giây trước</li><li>7 ký tự cuối khóa khớp khóa đã cấp</li><li>Nhật ký service.log không có lỗi xác thực (401/403)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S4" value="pass"> Đạt</label><label><input type="radio" name="r-S4" value="fail"> Không đạt</label><label><input type="radio" name="r-S4" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S4" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S5" data-q="s5 danh mục về đúng sau khi gắn khóa xác nhận rust chỉ kéo trụ, bộ số, máy chấm công của trạm mình; xe, tài xế, thẻ dùng chung toàn hệ thống." id="c-S5">
+<div class="head"><span class="chev">▸</span><code class="cid">S5</code><b>Danh mục về đúng sau khi gắn khóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận Rust chỉ kéo trụ, bộ số, máy chấm công của trạm mình; xe, tài xế, thẻ dùng chung toàn hệ thống.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận Rust chỉ kéo trụ, bộ số, máy chấm công của trạm mình; xe, tài xế, thẻ dùng chung toàn hệ thống.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã qua S4</li><li>Trạm mới tạo (ví dụ trạm xăng 25/11), có khai báo trụ, bộ số, máy chấm công trên admin</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Trên admin, ghi số trụ, bộ số, máy chấm công của trạm và tổng số xe, tài xế, thẻ</li><li>Mở dev-console bằng quyền Administrator, tab Dữ liệu (DB) hoặc Người &amp; xe</li><li>Đối chiếu số lượng từng loại với admin</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trụ, bộ số, máy chấm công trên máy bằng với admin, không có của trạm khác</li><li>Cổng COM, IP máy chấm công khớp giá trị admin</li><li>Xe, tài xế, thẻ trên máy bằng tổng số trên admin (dùng chung mọi trạm, không cần gán xe cho từng trạm)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S5" value="pass"> Đạt</label><label><input type="radio" name="r-S5" value="fail"> Không đạt</label><label><input type="radio" name="r-S5" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S5" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S6" data-q="s6 kiểm tra kết nối bằng dev-console xác nhận nút kiểm tra kết nối báo đúng trạm và khóa hợp lệ." id="c-S6">
+<div class="head"><span class="chev">▸</span><code class="cid">S6</code><b>Kiểm tra kết nối bằng dev-console</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận nút Kiểm tra kết nối báo đúng trạm và khóa hợp lệ.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận nút Kiểm tra kết nối báo đúng trạm và khóa hợp lệ.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã qua S4</li><li>dev-console mở bằng quyền Administrator (đọc được edge.conf)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Mở tab Dịch vụ</li><li>Bấm "Kiểm tra kết nối"</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Báo tới được backend</li><li>Khóa API hợp lệ (whoami trả đúng trạm)</li><li>Hiện số thay đổi danh mục chưa kéo (0 sau khi đồng bộ xong)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S6" value="pass"> Đạt</label><label><input type="radio" name="r-S6" value="fail"> Không đạt</label><label><input type="radio" name="r-S6" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S6" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S7" data-q="s7 nhập sai khóa api xác nhận khóa sai bị từ chối rõ ràng và dịch vụ không hỏng." id="c-S7">
+<div class="head"><span class="chev">▸</span><code class="cid">S7</code><b>Nhập sai khóa API</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận khóa sai bị từ chối rõ ràng và dịch vụ không hỏng.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận khóa sai bị từ chối rõ ràng và dịch vụ không hỏng.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Máy đã cài (S3)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Chạy .\install.ps1 -Action set-token</li><li>Nhập khóa sai (ví dụ edge_saisaisai)</li><li>Mở service.log và tab Dịch vụ của dev-console, bấm "Kiểm tra kết nối"</li><li>Trên admin, xem trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Script cảnh báo nếu khóa không bắt đầu bằng edge_ (khi nhập sai dạng)</li><li>Dịch vụ khởi động lại và vẫn Running</li><li>service.log báo lỗi xác thực (401/403) chứ không treo</li><li>Kiểm tra kết nối báo khóa không hợp lệ</li><li>Trạm trên admin chuyển Offline sau một khoảng thời gian</li><li>Dữ liệu cũ trong edge.db còn nguyên</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S7" value="pass"> Đạt</label><label><input type="radio" name="r-S7" value="fail"> Không đạt</label><label><input type="radio" name="r-S7" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S7" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S8" data-q="s8 sai địa chỉ server hoặc backend tắt xác nhận rust chịu được khi không tới được server và tự nối lại khi server có lại." id="c-S8">
+<div class="head"><span class="chev">▸</span><code class="cid">S8</code><b>Sai địa chỉ server hoặc backend tắt</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận Rust chịu được khi không tới được server và tự nối lại khi server có lại.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận Rust chịu được khi không tới được server và tự nối lại khi server có lại.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Máy đã cài, trạm đang Online</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Dừng backend (hoặc đổi server_url trong edge.conf sang cổng sai rồi khởi động lại dịch vụ)</li><li>Quan sát service.log 1-2 phút</li><li>Bật lại backend (hoặc sửa lại server_url)</li><li>Quan sát trạng thái trạm trên admin</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Dịch vụ không thoát, ghi lỗi kết nối và thử lại</li><li>Kiểm tra kết nối báo không tới được backend (khác với lỗi khóa sai)</li><li>Khi server có lại, trạm tự Online mà không cần cài lại</li><li>Giao dịch phát sinh lúc mất mạng nằm trong outbox, được gửi lên sau đó</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S8" value="pass"> Đạt</label><label><input type="radio" name="r-S8" value="fail"> Không đạt</label><label><input type="radio" name="r-S8" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S8" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S9" data-q="s9 dán khóa có khoảng trắng hoặc xuống dòng xác nhận script làm sạch khoảng trắng khi dán khóa." id="c-S9">
+<div class="head"><span class="chev">▸</span><code class="cid">S9</code><b>Dán khóa có khoảng trắng hoặc xuống dòng</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận script làm sạch khoảng trắng khi dán khóa.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận script làm sạch khoảng trắng khi dán khóa.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Máy đã cài</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Sao chép khóa kèm khoảng trắng hoặc xuống dòng ở đầu và cuối</li><li>Chạy .\install.ps1 -Action set-token và dán vào hộp nhập</li><li>Xem trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Khóa lưu vào edge.conf không có khoảng trắng</li><li>Trạm Online như khi nhập khóa sạch</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S9" value="pass"> Đạt</label><label><input type="radio" name="r-S9" value="fail"> Không đạt</label><label><input type="radio" name="r-S9" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S9" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S10" data-q="s10 cấp lại khóa: khóa cũ hết hiệu lực xác nhận cấp lại khóa vô hiệu hóa khóa cũ ngay." id="c-S10">
+<div class="head"><span class="chev">▸</span><code class="cid">S10</code><b>Cấp lại khóa: khóa cũ hết hiệu lực</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận cấp lại khóa vô hiệu hóa khóa cũ ngay.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận cấp lại khóa vô hiệu hóa khóa cũ ngay.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Trạm đang Online bằng khóa K1</li><li>Tài khoản ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Trên Giám sát &amp; Quản trị → Trạng thái trạm &amp; Đồng bộ: bấm "Cấp lại khóa" ở dòng trạm, sao chép khóa mới K2</li><li>Không cập nhật gì ở máy trạm, đợi 1-2 phút</li><li>Xem service.log và trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Khóa mới K2 được cấp, 7 ký tự cuối trên admin đổi theo K2</li><li>Rust (vẫn dùng K1) nhận lỗi xác thực, không xóa hay mất dữ liệu cục bộ</li><li>Trạm chuyển Offline vì không còn heartbeat hợp lệ</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S10" value="pass"> Đạt</label><label><input type="radio" name="r-S10" value="fail"> Không đạt</label><label><input type="radio" name="r-S10" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S10" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S11" data-q="s11 cập nhật khóa mới vào máy trạm xác nhận đổi khóa bằng set-token và trạm trở lại online." id="c-S11">
+<div class="head"><span class="chev">▸</span><code class="cid">S11</code><b>Cập nhật khóa mới vào máy trạm</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận đổi khóa bằng set-token và trạm trở lại Online.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận đổi khóa bằng set-token và trạm trở lại Online.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Đã qua S10 (máy đang giữ K1, admin đã cấp K2)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>PowerShell Administrator: .\install.ps1 -Action set-token</li><li>Dán K2 vào hộp nhập</li><li>Đợi 30 giây, xem trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Script báo đã cập nhật token và khởi động lại dịch vụ</li><li>Chỉ dòng token trong edge.conf đổi, các dòng khác giữ nguyên</li><li>Trạm Online trở lại</li><li>Dữ liệu trong edge.db và outbox còn nguyên, phần chờ được gửi lên</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S11" value="pass"> Đạt</label><label><input type="radio" name="r-S11" value="fail"> Không đạt</label><label><input type="radio" name="r-S11" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S11" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S12" data-q="s12 thu hồi khóa api xác nhận thu hồi khóa chặn trạm và hệ thống phục hồi được sau khi cấp khóa mới." id="c-S12">
+<div class="head"><span class="chev">▸</span><code class="cid">S12</code><b>Thu hồi khóa API</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận thu hồi khóa chặn trạm và hệ thống phục hồi được sau khi cấp khóa mới.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận thu hồi khóa chặn trạm và hệ thống phục hồi được sau khi cấp khóa mới.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Trạm đang Online</li><li>Tài khoản ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Trên Giám sát &amp; Quản trị → Trạng thái trạm &amp; Đồng bộ: bấm "Thu hồi khóa" ở dòng trạm</li><li>Đợi 1-2 phút, xem service.log và trạng thái trạm</li><li>Cấp khóa mới, chạy set-token ở máy trạm</li><li>Xem lại trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Sau thu hồi, trạm hiện "chưa có khóa" và Offline</li><li>Rust nhận lỗi xác thực, vẫn chạy, không mất dữ liệu cục bộ</li><li>Sau khi gắn khóa mới, trạm Online và đồng bộ lại bình thường</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S12" value="pass"> Đạt</label><label><input type="radio" name="r-S12" value="fail"> Không đạt</label><label><input type="radio" name="r-S12" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S12" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S13" data-q="s13 khởi động lại dịch vụ và máy giữ nguyên khóa xác nhận cấu hình bền qua khởi động lại." id="c-S13">
+<div class="head"><span class="chev">▸</span><code class="cid">S13</code><b>Khởi động lại dịch vụ và máy giữ nguyên khóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận cấu hình bền qua khởi động lại.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận cấu hình bền qua khởi động lại.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Trạm đang Online</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Restart-Service FuelStationEdge</li><li>Kiểm tra Online</li><li>Khởi động lại cả máy</li><li>Kiểm tra dịch vụ và trạng thái trạm</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Dịch vụ tự chạy sau khởi động máy (không cần đăng nhập)</li><li>Không phải nhập lại khóa</li><li>Trạm Online trở lại trong vòng 1-2 phút</li><li>Không có phiên hay giao dịch bị nhân đôi</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S13" value="pass"> Đạt</label><label><input type="radio" name="r-S13" value="fail"> Không đạt</label><label><input type="radio" name="r-S13" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S13" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S14" data-q="s14 khóa của trạm này không đọc được dữ liệu trạm khác xác nhận cô lập: mỗi khóa chỉ thuộc một trạm." id="c-S14">
+<div class="head"><span class="chev">▸</span><code class="cid">S14</code><b>Khóa của trạm này không đọc được dữ liệu trạm khác</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận cô lập: mỗi khóa chỉ thuộc một trạm.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận cô lập: mỗi khóa chỉ thuộc một trạm.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có hai trạm đã cấp khóa (A và B)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Dùng dev-console (Kiểm tra kết nối) với khóa của trạm A</li><li>Xem trạm trả về (whoami) và danh mục kéo về</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Trả về đúng trạm A</li><li>Danh mục chỉ có trụ, thiết bị của trạm A</li><li>Không có cách nào chọn mã trạm khác trong edge.conf (trạm do khóa quyết định)</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S14" value="pass"> Đạt</label><label><input type="radio" name="r-S14" value="fail"> Không đạt</label><label><input type="radio" name="r-S14" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S14" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S15" data-q="s15 trạm ngừng hoạt động và hoạt động lại xác nhận đổi trạng thái trạm ảnh hưởng tới đồng bộ." id="c-S15">
+<div class="head"><span class="chev">▸</span><code class="cid">S15</code><b>Trạm ngừng hoạt động và hoạt động lại</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận đổi trạng thái trạm ảnh hưởng tới đồng bộ.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận đổi trạng thái trạm ảnh hưởng tới đồng bộ.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Trạm đang Online</li><li>Tài khoản ADMIN</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Đặt trạm sang ngừng hoạt động trên admin</li><li>Quan sát service.log và trạng thái trạm</li><li>Đặt lại hoạt động</li><li>Quan sát lại</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Khi ngừng hoạt động: trạm không đồng bộ được, Rust ghi lỗi nhưng không thoát</li><li>Khi hoạt động lại: trạm Online và đồng bộ lại không cần cài lại hay đổi khóa</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S15" value="pass"> Đạt</label><label><input type="radio" name="r-S15" value="fail"> Không đạt</label><label><input type="radio" name="r-S15" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S15" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S16" data-q="s16 chỉ admin được cấp, cấp lại, thu hồi khóa xác nhận phân quyền." id="c-S16">
+<div class="head"><span class="chev">▸</span><code class="cid">S16</code><b>Chỉ ADMIN được cấp, cấp lại, thu hồi khóa</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận phân quyền.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận phân quyền.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Có một tài khoản không phải ADMIN (ví dụ vai trò vận hành)</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Đăng nhập bằng tài khoản không phải ADMIN</li><li>Vào Trạng thái trạm &amp; Đồng bộ nếu có quyền xem</li><li>Thử Cấp khóa, Cấp lại, Thu hồi</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Các nút cấp, cấp lại, thu hồi bị ẩn hoặc server trả 403</li><li>Không thay đổi nào được ghi nhận</li><li>Tài khoản ADMIN vẫn làm được</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S16" value="pass"> Đạt</label><label><input type="radio" name="r-S16" value="fail"> Không đạt</label><label><input type="radio" name="r-S16" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S16" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div><div class="case todo collapsed" data-s="todo" data-id="S17" data-q="s17 tệp edge.conf bị hạn chế quyền đọc xác nhận khóa api không để lộ cho người dùng thường." id="c-S17">
+<div class="head"><span class="chev">▸</span><code class="cid">S17</code><b>Tệp edge.conf bị hạn chế quyền đọc</b><span class="badge off" data-badge>Chưa kiểm</span><span class="at" data-at></span></div>
+<div class="sum">Xác nhận khóa API không để lộ cho người dùng thường.</div><div class="cbody">
+<div class="kv"><b>Mục đích</b><div>Xác nhận khóa API không để lộ cho người dùng thường.</div></div>
+<div class="kv"><b>Điều kiện tiên quyết</b><div><ul><li>Máy đã cài</li></ul></div></div>
+<div class="kv"><b>Các bước thực hiện</b><div><ol><li>Mở PowerShell thường (không Administrator), chạy Get-Content C:\ProgramData\FuelStation\edge.conf</li><li>Chạy icacls C:\ProgramData\FuelStation\edge.conf</li></ol></div></div>
+<div class="kv"><b>Kết quả mong đợi</b><div><ul><li>Người dùng thường bị từ chối đọc</li><li>Chỉ Administrators và SYSTEM có quyền</li><li>Khóa API không xuất hiện trong service.log hay nhật ký script cài</li></ul></div></div>
+<div class="kv"><b>Kết quả thực tế</b><div class="res">
+<span class="rb"><label><input type="radio" name="r-S17" value="pass"> Đạt</label><label><input type="radio" name="r-S17" value="fail"> Không đạt</label><label><input type="radio" name="r-S17" value="todo" checked> Chưa kiểm</label></span>
+<textarea data-note="S17" placeholder="Ghi chú, bằng chứng (mã lỗi, dòng nhật ký, ảnh chụp)..."></textarea></div></div>
+</div></div></section>
+</main>
+<script>(function(){
+const KEY='qa-setup-tram-v1';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const LBL={pass:['ok','Đạt'],fail:['bad','Không đạt'],todo:['off','Chưa kiểm']};
+let st='all',q='';
+const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}}
+function paint(c){
+  const id=c.dataset.id,r=saved[id]||{},s=r.s||'todo';
+  c.dataset.s=s;c.classList.remove('pass','fail','todo');c.classList.add(s);
+  const b=$('[data-badge]',c);b.className='badge '+LBL[s][0];b.textContent=LBL[s][1];
+  $('[data-at]',c).textContent=r.at||'';
+  const a=$('nav a.ci[data-open="'+id+'"]');a.classList.remove('pass','fail','todo');a.classList.add(s);
+  $$('input[type=radio]',c).forEach(x=>x.checked=x.value===s);
+  $('textarea',c).value=r.n||'';
+}
+function apply(){
+  const nq=norm(q);let shown=0;const n={pass:0,fail:0,todo:0};
+  $$('.case').forEach(c=>{
+    const s=c.dataset.s;n[s]++;
+    const ok=(st==='all'||st===s)&&(!nq||norm(c.dataset.q).includes(nq));
+    c.style.display=ok?'':'none';if(ok)shown++;
+    $('nav a.ci[data-open="'+c.dataset.id+'"]').style.display=ok?'':'none';
+  });
+  $('#n-all').textContent=$$('.case').length;$('#n-pass').textContent=n.pass;$('#n-fail').textContent=n.fail;$('#n-todo').textContent=n.todo;
+  $('#count').textContent=shown+' / '+$$('.case').length+' test case';
+}
+$$('.case').forEach(c=>{
+  const id=c.dataset.id;
+  $$('input[type=radio]',c).forEach(x=>x.addEventListener('change',()=>{
+    saved[id]=Object.assign(saved[id]||{},{s:x.value,at:x.value==='todo'?'':new Date().toLocaleString('vi-VN')});persist();paint(c);apply();
+  }));
+  $('textarea',c).addEventListener('input',e=>{saved[id]=Object.assign(saved[id]||{},{n:e.target.value});persist()});
+  $('.head',c).addEventListener('click',e=>{if(e.target.closest('a,input,label'))return;c.classList.toggle('collapsed')});
+  paint(c);
+});
+$$('#st button').forEach(b=>b.addEventListener('click',()=>{st=b.dataset.v;$$('#st button').forEach(x=>x.classList.toggle('on',x===b));apply()}));
+$('#q').addEventListener('input',e=>{q=e.target.value;apply()});
+const setAll=o=>$$('.case').forEach(c=>c.classList.toggle('collapsed',!o));
+$('#openall').addEventListener('click',()=>setAll(true));$('#closeall').addEventListener('click',()=>setAll(false));
+$('#clear').addEventListener('click',()=>{if(confirm('Xóa toàn bộ kết quả và ghi chú đã nhập?')){saved={};persist();$$('.case').forEach(paint);apply()}});
+$$('a[href^="#c-"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const c=$('#c-'+a.getAttribute('href').slice(3));if(!c)return;c.classList.remove('collapsed');c.scrollIntoView({behavior:'smooth',block:'start'});document.body.classList.remove('menu-open')}));
+$('#menubtn').addEventListener('click',()=>document.body.classList.toggle('menu-open'));
+apply();
+})();</script></body></html>
