@@ -211,6 +211,8 @@ fn map_change(
                 https: data.get("https").and_then(Value::as_bool).unwrap_or(false),
                 username: text(data, "username").unwrap_or("admin").to_string(),
                 password: Secret::new(text(data, "password").unwrap_or_default()),
+                // Server bản cũ chưa gửi trường này: coi như chưa ai yêu cầu đẩy lại.
+                resync_seq: data.get("resync_seq").and_then(Value::as_u64).unwrap_or(0),
                 cloud_id,
                 version,
             })])

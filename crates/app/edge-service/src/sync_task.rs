@@ -49,6 +49,9 @@ pub struct SyncSettings {
     pub max_row_attempts: u32,
     /// Số dòng đồng bộ đọc tối đa mỗi vòng đẩy.
     pub batch: usize,
+    /// Mỗi vòng gửi lệnh cho tối đa chừng này người trên MỖI máy, rồi để các việc khác của vòng điều phối chạy; còn lại làm ở vòng ngay sau.
+    /// Giới hạn tính theo người THỰC SỰ được gửi lệnh nên người chỉ cần đánh dấu xong hay đang chờ ảnh không chiếm chỗ.
+    pub people_per_round: usize,
 }
 
 impl Default for SyncSettings {
@@ -57,6 +60,7 @@ impl Default for SyncSettings {
             policy: SyncPolicy::default(),
             max_row_attempts: 8,
             batch: 10_000,
+            people_per_round: 10,
         }
     }
 }
@@ -144,6 +148,8 @@ struct TerminalWait {
 enum TerminalOutcome {
     /// Máy trả lời: người nào lỗi riêng đã được ghi vào dòng của người đó.
     Reached,
+    /// Máy trả lời và đã đủ số người của lượt này, vẫn còn người chưa xét.
+    MorePending,
     /// Không liên lạc được máy.
     Offline,
     /// Máy từ chối tài khoản.
@@ -322,6 +328,10 @@ impl SyncRunner {
                 TerminalOutcome::Reached => {
                     self.waits.remove(terminal);
                 }
+                TerminalOutcome::MorePending => {
+                    self.waits.remove(terminal);
+                    self.push_requested = true;
+                }
                 TerminalOutcome::Offline => {
                     let attempt = wait.map_or(0, |wait| wait.attempt).saturating_add(1);
                     let retry_at =
@@ -391,7 +401,13 @@ impl SyncRunner {
             .map(|push| push.party)
             .collect();
 
-        for row in rows {
+        let started = std::time::Instant::now();
+        let mut sent = 0;
+        for (index, row) in rows.iter().enumerate() {
+            if sent >= self.settings.people_per_round {
+                log_round(terminal, sent, started, rows.len() - index);
+                return TerminalOutcome::MorePending;
+            }
             let Some((person, fingerprint)) = states.get(&row.key.party) else {
                 continue;
             };
@@ -407,7 +423,9 @@ impl SyncRunner {
                 continue;
             }
             match self.push_person(terminal, row, person, fingerprint, admin, now) {
-                Ok(()) => {}
+                Ok(true) => sent += 1,
+                // Chưa gửi gì (đang chờ ảnh).
+                Ok(false) => {}
                 Err(error) if error.kind() == ErrorKind::Unauthorized => {
                     // Lỗi của cả máy: dừng ngay, hoãn máy này.
                     admin.block(terminal, now.saturating_add(AUTH_COOLDOWN));
@@ -424,14 +442,19 @@ impl SyncRunner {
                 {
                     return TerminalOutcome::Offline;
                 }
-                // Lỗi riêng của người này (đã ghi vào dòng): đẩy tiếp người khác.
-                Err(_) => {}
+                // Lỗi riêng của người này (đã ghi vào dòng): đẩy tiếp người khác. Máy đã bị gọi nên vẫn tính vào lượt.
+                Err(_) => sent += 1,
             }
+        }
+        if sent > 0 {
+            log_round(terminal, sent, started, 0);
         }
         TerminalOutcome::Reached
     }
 
     /// Đưa MỘT người về đúng trạng thái trên máy: dựng cả chuỗi lệnh (`person_steps`), gửi lần lượt, và chỉ khi xong hết mới ghi dấu vân tay.
+    ///
+    /// Trả `true` nếu đã gửi lệnh xuống máy, `false` nếu người này chưa gửi được gì.
     ///
     /// Chuỗi lệnh dựng xong HẾT trước khi gửi lệnh nào: nếu có bước chưa dựng được (khuôn mặt chưa có ảnh) thì người này chưa đẩy được,
     /// để `pending` (không gửi gì, không phải lỗi) và KHÔNG chặn người khác; ảnh về thì `apply` đặt lại dòng này. Chọn như vậy để không
@@ -444,7 +467,7 @@ impl SyncRunner {
         fingerprint: &str,
         admin: &dyn TerminalAdmin,
         now: TimeMs,
-    ) -> Result<(), PortError> {
+    ) -> Result<bool, PortError> {
         let mut commands = Vec::new();
         for step in person_steps(person) {
             match self.command_of(step) {
@@ -454,7 +477,7 @@ impl SyncRunner {
                         "đồng bộ: người {:?} chưa đẩy được (khuôn mặt chưa có ảnh), để chờ",
                         row.key
                     );
-                    return Ok(());
+                    return Ok(false);
                 }
                 Err(error) => {
                     log::error!("đồng bộ: không dựng được lệnh cho {:?}: {error}", row.key);
@@ -485,7 +508,7 @@ impl SyncRunner {
                 row.key
             );
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Bước của planner thành lệnh gửi máy. `Ok(None)`: chưa dựng được (khuôn mặt chưa có ảnh).
@@ -577,4 +600,13 @@ impl SyncRunner {
         }
         error
     }
+}
+
+/// Thời gian một lượt đẩy, để có số đo thật trên máy chấm công khi chỉnh cỡ lô.
+fn log_round(terminal: &TerminalId, sent: usize, started: std::time::Instant, remaining: usize) {
+    log::info!(
+        "đồng bộ: máy {} đã gửi {sent} người trong {:.1} giây, còn {remaining} người trong hàng chờ",
+        terminal.as_str(),
+        started.elapsed().as_secs_f64()
+    );
 }

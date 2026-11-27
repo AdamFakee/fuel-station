@@ -16,6 +16,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
         include_str!("../migrations/0005_drop_party_allowed_here.sql"),
     ),
     (6, include_str!("../migrations/0006_sync_by_person.sql")),
+    (7, include_str!("../migrations/0007_terminal_resync.sql")),
 ];
 
 /// Áp mọi migration chưa áp.

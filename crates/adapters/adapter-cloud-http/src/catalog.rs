@@ -407,6 +407,7 @@ impl Catalog {
                     https: terminal.https,
                     username: terminal.username.clone(),
                     password: Secret::new(terminal.password.clone()),
+                    resync_seq: 0,
                     cloud_id: format!("terminal-{}", terminal.id),
                     version: terminal.version,
                 }));

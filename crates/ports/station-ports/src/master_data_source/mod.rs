@@ -125,6 +125,8 @@ pub struct TerminalRecord {
     pub username: String,
     /// Mật khẩu, server gửi kèm (mạng LAN).
     pub password: Secret,
+    /// Số lần người vận hành đã yêu cầu "đẩy lại toàn bộ" cho máy này. Số TĂNG so với bản đang có thì trạm đẩy lại mọi người xuống máy.
+    pub resync_seq: u64,
     /// Mã bên server.
     pub cloud_id: String,
     /// Phiên bản bản ghi.

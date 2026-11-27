@@ -252,3 +252,21 @@ fn unknown_topic_is_rejected_for_good_and_broken_payload_is_invalid_data() {
         HttpCloudSink::to_request(&envelope("sale.completed", r#"{"session_id":1}"#)).unwrap_err();
     assert_eq!(missing.kind(), ErrorKind::InvalidData);
 }
+
+/// số lần yêu cầu đẩy lại đọc từ server; server bản cũ không gửi thì là 0
+#[test]
+fn maps_the_terminal_resync_number_and_defaults_it_to_zero() {
+    let read = |extra: &str| {
+        let changes = map(&format!(
+            r#"{{"entity_type":"access_terminal","entity_id":"t","version":2,"deleted":false,
+                "data":{{"edge_pump_id":2,"terminal_code":"T-2","host":"10.0.0.1"{extra}}}}}"#
+        ));
+        let [Change::Terminal(terminal)] = changes.as_slice() else {
+            panic!("cần máy chấm công")
+        };
+        terminal.resync_seq
+    };
+
+    assert_eq!(read(r#","resync_seq":3"#), 3);
+    assert_eq!(read(""), 0);
+}

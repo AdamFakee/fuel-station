@@ -95,6 +95,7 @@ fn sensor(serial: u32, pump_id: i64, com: &str, version: u64) -> Change {
 
 fn terminal(id: &str, pump_id: i64, host: &str, version: u64) -> Change {
     Change::Terminal(TerminalRecord {
+        resync_seq: 0,
         id: TerminalId::new(id),
         pump_id: PumpId(pump_id),
         host: host.to_string(),
@@ -1130,4 +1131,36 @@ fn a_pump_deleted_on_the_server_is_removed_with_its_terminal() {
 
     assert_eq!(count_rows(&store, "pump"), 0);
     assert_eq!(count_rows(&store, "terminal"), 0);
+}
+
+/// yêu cầu đẩy lại (`resync_seq` tăng): mọi người của RIÊNG máy đó về `pending` và mất dấu vân tay, người thiếu dòng được thêm lại
+#[test]
+fn a_higher_resync_number_requeues_only_that_terminal_and_restores_missing_rows() {
+    let store = store_with_terminals(true);
+    apply(&store, vec![party(7, 1), party(8, 1)], "c1");
+    sync_everything(&store, "fp");
+    store
+        .with_connection(|c| {
+            c.execute(
+                "DELETE FROM terminal_sync WHERE terminal_id = 'T1' AND ref_id = 8",
+                [],
+            )
+        })
+        .expect("làm mất một dòng");
+    let Change::Terminal(mut record) = terminal("T1", 1, "192.168.1.1", 2) else {
+        panic!("cần bản ghi máy")
+    };
+    record.resync_seq = 1;
+
+    apply(&store, vec![Change::Terminal(record)], "c2");
+
+    assert_eq!(pending_parties(&store, "T1"), vec![7, 8]);
+    assert!(
+        pending(&store)
+            .iter()
+            .all(|row| row.pushed_fingerprint.is_none())
+    );
+    assert_eq!(sync_state(&store, &person_key("T2", 7)), "synced");
+    let stored = store.station_config().expect("đọc cấu hình");
+    assert_eq!(stored[0].terminal.as_ref().map(|t| t.resync_seq), Some(1));
 }

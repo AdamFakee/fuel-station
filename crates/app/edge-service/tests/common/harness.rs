@@ -155,6 +155,7 @@ pub fn topology(pumps: usize) -> Vec<Change> {
             version: 1,
         }));
         changes.push(Change::Terminal(TerminalRecord {
+            resync_seq: 0,
             id: TerminalId::new(format!("T{n}")),
             pump_id: PumpId(id),
             host: format!("192.168.1.{}", 100 + n),

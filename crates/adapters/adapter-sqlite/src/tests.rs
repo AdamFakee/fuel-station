@@ -80,7 +80,7 @@ fn migration_applies_cleanly_on_empty_database() {
         })
         .expect("đếm bảng");
 
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     assert_eq!(tables, 4);
 }
 
@@ -164,7 +164,7 @@ fn migration_6_drops_credential_sync_rows_and_requeues_every_person() {
             .expect("đếm"),
     );
 
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     assert_eq!(kinds, 0, "dòng đồng bộ của thẻ và mặt bị xóa");
     assert_eq!(
         rows,
@@ -190,7 +190,7 @@ fn migration_is_idempotent() {
     let version: u32 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .expect("đọc phiên bản");
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     drop(store);
 }
 

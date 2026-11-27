@@ -8,7 +8,8 @@
 //! **Đồng bộ xuống máy theo từng NGƯỜI:** `terminal_sync` chỉ có dòng `kind = 'party'` (một dòng cho mỗi cặp máy và người); thẻ, mặt không có dòng
 //! riêng. Người hoặc credential của người đổi (`apply`) thì dòng của người đó trên MỌI máy về `pending`. Cột `pushed_fingerprint` ghi dấu vân tay
 //! của trạng thái đã đẩy thành công; `person_state` dựng trạng thái MONG MUỐN từ danh mục cục bộ để `sync-planner` băm và so. Máy mới (vừa thêm)
-//! nhận dòng cho TOÀN BỘ người hiện có, chưa có dấu vân tay nên đẩy đủ.
+//! nhận dòng cho TOÀN BỘ người hiện có, chưa có dấu vân tay nên đẩy đủ. Bản ghi máy có `resync_seq` TĂNG (người vận hành bấm "đẩy lại" trên
+//! admin) cũng đưa mọi người của riêng máy đó về như vậy.
 //!
 //! **Đường chuyển trạng thái của `terminal_sync`** do trigger `trg_terminal_sync_guard` giữ (`pending -> synced | failed`, `failed -> pending | dead`,
 //! `dead -> pending`, `synced -> pending`); adapter đi đúng đường đó, ví dụ `failed -> pending -> synced`, và chuyển trái luật thì báo `Conflict`.
@@ -390,13 +391,7 @@ impl PartyRepo for SqliteStore {
         let terminal = terminal.as_str();
         let parties = self.with_connection(|connection| {
             let transaction = connection.unchecked_transaction()?;
-            transaction.execute(
-                "UPDATE terminal_sync
-                 SET state = 'pending', pushed_fingerprint = NULL, pushed_version = 0,
-                     attempts = 0, next_attempt_at = 0, last_error = NULL
-                 WHERE terminal_id = ?1 AND kind = 'party'",
-                params![terminal],
-            )?;
+            forget_everything_pushed(&transaction, terminal)?;
             let parties = transaction
                 .prepare(
                     "SELECT ref_id FROM terminal_sync WHERE terminal_id = ?1 AND kind = 'party' ORDER BY ref_id",
@@ -695,11 +690,14 @@ fn apply_terminal(
     )? {
         return Ok(ChangeOutcome::Skipped);
     }
-    let existed: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM terminal WHERE id = ?1)",
-        params![terminal],
-        |row| row.get(0),
-    )?;
+    // `None`: máy chưa từng có ở trạm.
+    let known_resync: Option<i64> = tx
+        .query_row(
+            "SELECT resync_seq FROM terminal WHERE id = ?1",
+            params![terminal],
+            |row| row.get(0),
+        )
+        .optional()?;
     // Máy chấm công của một trụ đã tắt (đang chờ dọn) được lắp sang trụ này: trụ mới lấy địa chỉ đó và KHÔNG dọn máy nữa, nếu không
     // lệnh dọn của trụ cũ sẽ xóa người của trụ mới. Trụ đang bật mà trùng địa chỉ thì vẫn bị ràng buộc UNIQUE chặn như trước.
     let taken_over: Vec<String> = tx
@@ -717,12 +715,13 @@ fn apply_terminal(
         remove_terminal(tx, old)?;
     }
     tx.execute(
-        "INSERT INTO terminal (id, pump_id, host, port, https, username, password, cloud_id, version, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        "INSERT INTO terminal (id, pump_id, host, port, https, username, password, cloud_id, version, updated_at, resync_seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT (id) DO UPDATE SET
              pump_id = excluded.pump_id, host = excluded.host, port = excluded.port, https = excluded.https,
              username = excluded.username, password = excluded.password,
-             cloud_id = excluded.cloud_id, version = excluded.version, updated_at = excluded.updated_at",
+             cloud_id = excluded.cloud_id, version = excluded.version, updated_at = excluded.updated_at,
+             resync_seq = excluded.resync_seq",
         params![
             terminal,
             record.pump_id.0,
@@ -734,18 +733,48 @@ fn apply_terminal(
             record.cloud_id,
             version,
             now_s,
+            db_version(record.resync_seq),
         ],
     )?;
-    if !existed {
+    match known_resync {
         // Máy mới: nhận TOÀN BỘ danh mục hiện có (không chỉ thay đổi mới).
-        tx.execute(
-            "INSERT INTO terminal_sync (terminal_id, kind, ref_id, desired_version, pushed_version, state, attempts, next_attempt_at, updated_at, pushed_fingerprint)
-             SELECT ?1, 'party', id, 1, 0, 'pending', 0, 0, ?2, NULL FROM party WHERE 1
-             ON CONFLICT DO NOTHING",
-            params![terminal, now_ms],
-        )?;
+        None => queue_missing_parties(tx, terminal, now_ms)?,
+        // Người vận hành yêu cầu đẩy lại (máy mới thay, bị xóa sạch hay thiếu người): coi như máy chưa nhận gì.
+        Some(known) if db_version(record.resync_seq) > known => {
+            forget_everything_pushed(tx, terminal)?;
+            queue_missing_parties(tx, terminal, now_ms)?;
+            log::info!("đồng bộ: server yêu cầu đẩy lại toàn bộ người xuống máy {terminal}");
+        }
+        Some(_) => {}
     }
     Ok(ChangeOutcome::Applied)
+}
+
+/// Thêm dòng đồng bộ cho mọi người chưa có dòng trên máy này.
+fn queue_missing_parties(
+    tx: &Transaction<'_>,
+    terminal: &str,
+    now_ms: i64,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO terminal_sync (terminal_id, kind, ref_id, desired_version, pushed_version, state, attempts, next_attempt_at, updated_at, pushed_fingerprint)
+         SELECT ?1, 'party', id, 1, 0, 'pending', 0, 0, ?2, NULL FROM party WHERE 1
+         ON CONFLICT DO NOTHING",
+        params![terminal, now_ms],
+    )?;
+    Ok(())
+}
+
+/// Đưa mọi dòng của máy về `pending` và bỏ dấu vân tay đã đẩy, nên lần đẩy sau gửi lại đủ chuỗi lệnh của từng người.
+fn forget_everything_pushed(tx: &Transaction<'_>, terminal: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE terminal_sync
+         SET state = 'pending', pushed_fingerprint = NULL, pushed_version = 0,
+             attempts = 0, next_attempt_at = 0, last_error = NULL
+         WHERE terminal_id = ?1 AND kind = 'party'",
+        params![terminal],
+    )?;
+    Ok(())
 }
 
 /// Bản ghi bị xóa trên server (chỉ biết mã bên server). Người, xe, thẻ không bị xóa khỏi DB của trạm (còn dùng cho lịch sử phiên)
@@ -940,7 +969,7 @@ fn load_sensors(connection: &Connection) -> rusqlite::Result<Vec<SensorRecord>> 
 
 fn load_terminals(connection: &Connection) -> rusqlite::Result<Vec<TerminalRecord>> {
     let mut statement = connection.prepare_cached(
-        "SELECT id, pump_id, host, port, https, username, password, cloud_id, version FROM terminal ORDER BY id",
+        "SELECT id, pump_id, host, port, https, username, password, cloud_id, version, resync_seq FROM terminal ORDER BY id",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(TerminalRecord {
@@ -951,6 +980,7 @@ fn load_terminals(connection: &Connection) -> rusqlite::Result<Vec<TerminalRecor
             https: row.get(4)?,
             username: row.get(5)?,
             password: Secret::new(row.get::<_, String>(6)?),
+            resync_seq: row.get::<_, i64>(9).map(version_from_db)?,
             cloud_id: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
             version: row.get::<_, i64>(8).map(version_from_db)?,
         })

@@ -50,6 +50,7 @@ fn party_change(id: i64) -> Change {
 
 fn terminal_record() -> TerminalRecord {
     TerminalRecord {
+        resync_seq: 0,
         id: TerminalId::new("T1"),
         pump_id: PumpId(1),
         host: "192.168.1.1".to_string(),
