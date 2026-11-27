@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use station_core::{PortResult, PumpId};
+use station_core::{PortResult, PumpId, TerminalId, TimeMs};
 use station_ports::master_data_source::TerminalRecord;
 use station_ports::party_repo::PumpSetup;
 use topology_planner::{
@@ -29,6 +29,9 @@ use crate::pump_task::{ActivityCell, PumpWorker, spawn_thread};
 use crate::sync_task::SwappableAdmin;
 use crate::wiring::{DeviceFactory, Ports};
 use station_core::DurationMs;
+
+/// Trụ mở không được (ví dụ cổng COM chưa cắm) thì chờ chừng này mới thử lại; cấu hình trụ đổi thì thử ngay.
+pub const PUMP_START_RETRY: DurationMs = DurationMs(1_000);
 
 /// Cách chạy các trụ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +78,10 @@ pub struct Supervisor {
     admin: Arc<SwappableAdmin>,
     running: HashMap<PumpId, Running>,
     admin_terminals: Vec<TerminalRecord>,
-    sync_requested: bool,
+    /// Máy vừa được nạp kết nối, chờ vòng điều phối lấy đi để đẩy ngay.
+    loaded_terminals: Vec<TerminalId>,
+    /// Trụ mở lỗi: giờ được thử lại và cấu hình lúc lỗi.
+    failed_starts: HashMap<PumpId, (TimeMs, PumpSetup)>,
 }
 
 impl Supervisor {
@@ -96,7 +102,8 @@ impl Supervisor {
             admin,
             running: HashMap::new(),
             admin_terminals: Vec::new(),
-            sync_requested: false,
+            loaded_terminals: Vec::new(),
+            failed_starts: HashMap::new(),
         }
     }
 
@@ -123,9 +130,14 @@ impl Supervisor {
         }
     }
 
-    /// Có máy chấm công mới cần đẩy toàn bộ danh mục không (đọc xong thì xóa cờ).
-    pub fn take_sync_request(&mut self) -> bool {
-        std::mem::take(&mut self.sync_requested)
+    /// Các máy chấm công vừa được nạp kết nối (đọc xong thì xóa).
+    pub fn take_loaded_terminals(&mut self) -> Vec<TerminalId> {
+        std::mem::take(&mut self.loaded_terminals)
+    }
+
+    /// Bỏ giờ hẹn của các trụ mở lỗi (người vận hành bấm đồng bộ ngay).
+    pub fn retry_failed_pumps(&mut self) {
+        self.failed_starts.clear();
     }
 
     /// Chế độ inline: cho mỗi trụ chạy một bước (không chờ sự kiện).
@@ -197,7 +209,8 @@ impl Supervisor {
                     self.start(id, setups);
                 }
             }
-            TopologyAction::PushFullCatalog(_) => self.sync_requested = true,
+            // Không đồng bộ ở đây: trụ mở lỗi làm việc này lặp lại ở mọi vòng. Máy mới được đẩy khi `refresh_admin` nạp kết nối của nó.
+            TopologyAction::PushFullCatalog(_) => {}
         }
     }
 
@@ -209,8 +222,17 @@ impl Supervisor {
         let (Some(sensor), Some(terminal)) = (&setup.sensor, &setup.terminal) else {
             return;
         };
+        let now = self.ports.clock.now();
+        let waiting = self
+            .failed_starts
+            .get(&id)
+            .is_some_and(|(retry_at, failed)| now < *retry_at && failed == setup);
+        if waiting {
+            return;
+        }
         match self.build_worker(setup, sensor, terminal) {
             Ok(worker) => {
+                self.failed_starts.remove(&id);
                 let runner = match self.mode {
                     ExecutionMode::Inline => Runner::Inline(Box::new(worker)),
                     ExecutionMode::Threaded => {
@@ -237,7 +259,11 @@ impl Supervisor {
                     );
                 }
             }
-            Err(error) => log::error!("topology: chưa chạy được trụ {}: {error}", id.0),
+            Err(error) => {
+                log::error!("topology: chưa chạy được trụ {}: {error}", id.0);
+                self.failed_starts
+                    .insert(id, (now.saturating_add(PUMP_START_RETRY), setup.clone()));
+            }
         }
     }
 
@@ -284,9 +310,8 @@ impl Supervisor {
         log::info!("topology: đã dừng trụ {}", id.0);
     }
 
-    /// Dựng lại đường quản trị khi danh sách máy chấm công đổi. Sau đó đồng bộ ngay: người của máy vừa nạp đang chờ, vì lượt đẩy
-    /// trước đó chạy khi chưa có kết nối. Máy mới nạp (hoặc đổi cấu hình, hoặc dịch vụ vừa khởi động) thì các dòng `dead` của nó
-    /// được thử lại.
+    /// Dựng lại đường quản trị khi danh sách máy chấm công đổi, rồi báo các máy vừa nạp (mới thêm, đổi cấu hình, hoặc dịch vụ vừa khởi
+    /// động) để đẩy ngay: người của chúng đang chờ, vì lượt đẩy trước đó chạy khi chưa có kết nối. Các dòng `dead` của chúng được thử lại.
     fn refresh_admin(&mut self, setups: &[PumpSetup]) {
         let terminals: Vec<TerminalRecord> =
             setups.iter().filter_map(|s| s.terminal.clone()).collect();
@@ -295,17 +320,19 @@ impl Supervisor {
         }
         match self.devices.terminal_admin(&terminals) {
             Ok(admin) => {
-                self.admin.set(admin);
-                let now = self.ports.clock.now();
-                for terminal in terminals
+                let changed: Vec<TerminalId> = terminals
                     .iter()
                     .filter(|terminal| !self.admin_terminals.contains(terminal))
-                {
-                    match self.ports.repo.requeue_dead_sync_for(&terminal.id, now) {
+                    .map(|terminal| terminal.id.clone())
+                    .collect();
+                self.admin.set(admin, &changed);
+                let now = self.ports.clock.now();
+                for terminal in &changed {
+                    match self.ports.repo.requeue_dead_sync_for(terminal, now) {
                         Ok(0) => {}
                         Ok(count) => log::info!(
                             "topology: nạp máy chấm công {}, thử lại {count} người đã lỗi trước đó",
-                            terminal.id.as_str()
+                            terminal.as_str()
                         ),
                         Err(error) => {
                             log::error!("topology: không đưa được dòng lỗi về hàng chờ: {error}");
@@ -313,7 +340,7 @@ impl Supervisor {
                     }
                 }
                 self.admin_terminals = terminals;
-                self.sync_requested = true;
+                self.loaded_terminals.extend(changed);
             }
             Err(error) => {
                 log::error!("topology: không dựng được đường quản trị máy chấm công: {error}")

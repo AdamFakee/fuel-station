@@ -136,8 +136,9 @@ impl EdgeService {
     pub fn step(&mut self) {
         self.sync.tick(&self.admin);
         self.supervisor.reconcile();
-        if self.supervisor.take_sync_request() {
-            self.sync.sync_now(&self.admin);
+        let loaded = self.supervisor.take_loaded_terminals();
+        if !loaded.is_empty() {
+            self.sync.terminals_loaded(&loaded, &self.admin);
         }
         self.retirer
             .run(&self.admin, &self.supervisor.running_pumps());
@@ -159,6 +160,7 @@ impl EdgeService {
     /// Người vận hành yêu cầu đồng bộ ngay (cũng là cách gửi lại khi đồng bộ đã dừng sau quá nhiều lần lỗi).
     pub fn sync_now(&mut self) {
         self.retirer.retry_now();
+        self.supervisor.retry_failed_pumps();
         self.sync.sync_now(&self.admin);
     }
 

@@ -6,7 +6,7 @@ mod harness;
 use harness::Harness;
 use station_core::{TerminalId, TimeMs};
 use station_ports::party_repo::PartyRepo;
-use sync_fsm::{Stage, State};
+use sync_fsm::State;
 
 fn t(id: &str) -> TerminalId {
     TerminalId::new(id)
@@ -26,17 +26,10 @@ fn an_offline_terminal_is_retried_with_backoff_and_does_not_block_others() {
 
     h.step();
 
-    // T2 nhận đủ; T1 chưa nhận gì; cả chu kỳ báo lỗi để lùi lịch.
+    // T2 nhận đủ; T1 chưa nhận gì; lịch kéo không bị ảnh hưởng.
     assert!(!h.devices.admin.commands_for(&t("T2")).is_empty());
     assert!(h.devices.admin.commands_for(&t("T1")).is_empty());
-    assert!(matches!(
-        h.service.sync_state(),
-        State::Failed {
-            stage: Stage::Push,
-            attempt: 1,
-            ..
-        }
-    ));
+    assert!(matches!(h.service.sync_state(), State::Synced { .. }));
     assert!(pending(&h) > 0, "dòng của T1 vẫn chờ");
 
     // Chưa tới hạn thử lại (5 giây): bật máy lên cũng chưa gửi.
@@ -57,34 +50,6 @@ fn an_offline_terminal_is_retried_with_backoff_and_does_not_block_others() {
     );
     assert_eq!(pending(&h), 0);
     assert!(matches!(h.service.sync_state(), State::Synced { .. }));
-}
-
-/// máy tắt lâu: thời gian chờ giữa các lần thử tăng dần (lùi lịch), không dồn dập
-#[test]
-fn retries_back_off_instead_of_hammering_an_offline_terminal() {
-    let mut h = Harness::new(1);
-    h.devices.admin.set_offline(&t("T1"), true);
-    h.step();
-
-    let mut retry_times = Vec::new();
-    for _ in 0..4 {
-        if let State::Failed { retry_at, .. } = h.service.sync_state() {
-            retry_times.push(retry_at.0);
-        }
-        h.advance_secs(400); // vượt mọi hạn lùi lịch
-        h.step();
-    }
-
-    assert!(retry_times.len() >= 3);
-    let gaps: Vec<u64> = retry_times.windows(2).map(|w| w[1] - w[0]).collect();
-    assert!(
-        gaps.iter().all(|g| *g >= 400_000),
-        "mỗi lần thử cách nhau theo thời gian tua: {gaps:?}"
-    );
-    assert!(
-        matches!(h.service.sync_state(), State::Failed { attempt, .. } if *attempt >= 3),
-        "đếm số lần lỗi tăng dần"
-    );
 }
 
 /// máy từ chối lệnh (không phải mất kết nối) thì dòng đó thành `dead` ngay: cảnh báo, giữ lại, không thử mãi
@@ -124,7 +89,7 @@ fn a_terminal_that_refuses_the_account_is_called_once_and_nothing_is_marked_dead
     );
     assert!(
         matches!(h.service.sync_state(), State::Synced { .. }),
-        "không tính là lỗi của chu kỳ (không lùi lịch, không đi tới Dead)"
+        "không ảnh hưởng lịch kéo"
     );
 
     // Nhiều chu kỳ sau, vẫn trong thời gian chờ: không gọi thêm lần nào.

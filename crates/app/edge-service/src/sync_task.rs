@@ -1,6 +1,12 @@
 //! Đồng bộ danh mục: kéo từ server về DB cục bộ, rồi đẩy xuống các máy chấm công.
 //!
-//! [`SyncRunner`] bọc `sync-fsm` (điều phối và lùi lịch) và thực thi hai Effect của nó:
+//! [`SyncRunner`] làm hai việc có lịch RIÊNG, để một bên lỗi không làm bên kia dừng:
+//!
+//! - **Kéo** theo `sync-fsm`: mỗi 60 giây; lỗi thì thử lại thưa dần (tối đa 60 giây), không bao giờ bỏ.
+//! - **Đẩy** tính riêng cho TỪNG MÁY chấm công: chạy sau mỗi lần kéo thành công, khi một máy đến giờ thử lại (kể cả lúc không có mạng tới
+//!   server), và khi kết nối của một máy vừa được nạp. Máy mất kết nối thì riêng máy đó thử lại sau 5, 10, 20, 40 rồi mỗi 60 giây.
+//!
+//! Hai việc:
 //!
 //! - **`Pull`**: lặp `MasterDataSource::pull` từ con trỏ đã lưu, mỗi lô áp vào DB bằng `PartyRepo::apply` (một giao dịch, dời con trỏ cùng lúc) cho tới khi hết lô.
 //! - **`Push`**: đọc các dòng đồng bộ còn việc (`PartyRepo::pending_sync`, mỗi dòng là MỘT NGƯỜI trên một máy). Với mỗi người: đọc trạng thái mong muốn
@@ -9,10 +15,10 @@
 //!
 //! # Lỗi
 //! - Máy chấm công không liên lạc được (`Unavailable`, `Timeout`): người đó giữ `pending`, các người còn lại của **máy đó** bỏ qua trong vòng này,
-//!   máy khác vẫn được đẩy tiếp. Cả vòng báo `ApplyFailed` để `sync-fsm` lùi lịch. Lần đẩy dở giữa chừng đã bỏ dấu vân tay cũ nên lần sau đẩy lại từ đầu.
+//!   máy khác vẫn được đẩy tiếp. Riêng máy đó được hẹn thử lại. Lần đẩy dở giữa chừng đã bỏ dấu vân tay cũ nên lần sau đẩy lại từ đầu.
 //! - Máy từ chối lệnh (`Rejected`): thử lại y nguyên vẫn bị từ chối nên dòng của người đó thành `dead` ngay (cảnh báo, giữ lại).
 //! - Máy từ chối tài khoản (`Unauthorized`, HTTP 401 hoặc 403): đây là lỗi của CẢ MÁY. Dừng ngay với máy đó trong vòng này, KHÔNG
-//!   đánh `dead` dòng nào (dòng vẫn `pending`), và không gọi lại máy đó trong [`AUTH_COOLDOWN`] hoặc cho tới khi cấu hình máy đổi
+//!   đánh `dead` dòng nào (dòng vẫn `pending`), và không gọi lại máy đó trong [`AUTH_COOLDOWN`] hoặc cho tới khi cấu hình CỦA MÁY ĐÓ đổi
 //!   (mật khẩu mới) hay người vận hành bấm đồng bộ ngay. Gửi tiếp từng lệnh với mật khẩu sai sẽ làm máy khoá tài khoản.
 //! - Dòng lỗi quá `max_row_attempts` lần cũng thành `dead`.
 //! - Máy của trụ đã tắt thì không đẩy gì; việc xóa người trên máy đó do `retire_task` làm.
@@ -37,7 +43,7 @@ use crate::wiring::Ports;
 /// Thiết lập đồng bộ.
 #[derive(Debug, Clone)]
 pub struct SyncSettings {
-    /// Chu kỳ, lùi lịch và số lần lỗi của cả chu kỳ (`sync-fsm`).
+    /// Chu kỳ kéo và thời gian lùi lịch (dùng cho cả việc kéo và việc thử lại từng máy chấm công).
     pub policy: SyncPolicy,
     /// Một dòng đồng bộ lỗi quá số lần này thì `dead`.
     pub max_row_attempts: u32,
@@ -75,12 +81,17 @@ impl SwappableAdmin {
         self.inner.lock().is_ok_and(|slot| slot.is_some())
     }
 
-    /// Đặt bản mới. Cấu hình máy đã đổi (có thể là mật khẩu mới) nên mọi hạn chờ cũ bị xóa.
-    pub fn set(&self, admin: Arc<dyn TerminalAdmin>) {
+    /// Đặt bản mới. `changed` là các máy mới thêm hoặc đổi cấu hình (có thể là mật khẩu mới): chỉ hạn chờ của chúng bị xóa, máy khác
+    /// đang bị hoãn vì từ chối tài khoản vẫn giữ nguyên, nếu không một thay đổi không liên quan cũng đủ làm máy đó bị gọi lại và khóa.
+    pub fn set(&self, admin: Arc<dyn TerminalAdmin>, changed: &[TerminalId]) {
         if let Ok(mut slot) = self.inner.lock() {
             *slot = Some(admin);
         }
-        self.clear_blocks();
+        if let Ok(mut blocked) = self.blocked.lock() {
+            for terminal in changed {
+                blocked.remove(terminal);
+            }
+        }
     }
 
     /// Không gọi máy `terminal` cho tới `until` (máy vừa từ chối tài khoản).
@@ -119,11 +130,35 @@ impl TerminalAdmin for SwappableAdmin {
     }
 }
 
-/// Chạy chu kỳ đồng bộ.
+/// Lịch thử lại của một máy chấm công đẩy chưa được.
+#[derive(Debug, Clone, Copy)]
+struct TerminalWait {
+    /// Số lần liên tiếp không liên lạc được.
+    attempt: u32,
+    /// Chưa thử lại máy này trước mốc này.
+    retry_at: TimeMs,
+}
+
+/// Kết quả đẩy xuống một máy trong một lượt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TerminalOutcome {
+    /// Máy trả lời: người nào lỗi riêng đã được ghi vào dòng của người đó.
+    Reached,
+    /// Không liên lạc được máy.
+    Offline,
+    /// Máy từ chối tài khoản.
+    Unauthorized,
+}
+
+/// Chạy việc đồng bộ.
 pub struct SyncRunner {
     fsm: SyncFsm,
     ports: Ports,
     settings: SyncSettings,
+    /// Máy đẩy chưa được, đang chờ đến giờ thử lại.
+    waits: HashMap<TerminalId, TerminalWait>,
+    /// Còn việc đẩy chưa làm được vì đường quản trị chưa dựng xong.
+    push_requested: bool,
 }
 
 impl SyncRunner {
@@ -134,55 +169,59 @@ impl SyncRunner {
             fsm: SyncFsm::new(settings.policy),
             ports,
             settings,
+            waits: HashMap::new(),
+            push_requested: false,
         }
     }
 
-    /// Trạng thái của máy đồng bộ.
+    /// Trạng thái lịch kéo.
     #[must_use]
     pub const fn state(&self) -> &sync_fsm::State {
         self.fsm.state()
     }
 
-    /// Nhịp thời gian: đến hạn thì chạy một chu kỳ.
+    /// Nhịp thời gian: đến hạn thì kéo; đẩy khi vừa kéo xong hoặc có máy đến giờ thử lại.
     pub fn tick(&mut self, admin: &SwappableAdmin) {
         let now = self.ports.clock.now();
-        self.drive(Event::Tick(now), admin);
+        let pulled = self.drive(Event::Tick(now));
+        let retry_due = self.waits.values().any(|wait| now >= wait.retry_at);
+        if pulled || retry_due || self.push_requested {
+            self.push(admin);
+        }
     }
 
-    /// Đồng bộ ngay (máy chấm công mới thêm, hoặc người vận hành yêu cầu).
+    /// Người vận hành yêu cầu đồng bộ ngay: bỏ mọi giờ hẹn và hạn chờ (họ có thể vừa sửa mật khẩu hoặc mở khóa máy), kéo rồi đẩy.
     pub fn sync_now(&mut self, admin: &SwappableAdmin) {
-        // Người vận hành chủ động: thử lại cả máy đang bị hoãn vì sai tài khoản (họ có thể vừa sửa mật khẩu hoặc mở khóa máy).
         admin.clear_blocks();
-        self.drive(Event::SyncNow, admin);
+        self.waits.clear();
+        self.drive(Event::SyncNow);
+        self.push(admin);
     }
 
-    /// Đưa một Event vào FSM rồi thực thi Effect cho tới khi hết việc (kết quả của Effect lại thành Event mới).
-    fn drive(&mut self, first: Event, admin: &SwappableAdmin) {
+    /// Kết nối của các máy này vừa được nạp (máy mới hoặc cấu hình đổi): đẩy ngay, không đợi lịch. Không kéo thêm.
+    pub fn terminals_loaded(&mut self, terminals: &[TerminalId], admin: &SwappableAdmin) {
+        for terminal in terminals {
+            self.waits.remove(terminal);
+        }
+        self.push(admin);
+    }
+
+    /// Đưa một Event vào FSM rồi thực thi Effect cho tới khi hết việc. Trả `true` nếu vừa kéo thành công.
+    fn drive(&mut self, first: Event) -> bool {
+        let mut pulled = false;
         let mut events = std::collections::VecDeque::from([first]);
         while let Some(event) = events.pop_front() {
             for effect in self.fsm.handle(event) {
                 match effect {
                     Effect::Pull => events.push_back(self.pull()),
-                    Effect::Push => events.push_back(self.push(admin)),
-                    Effect::RecordSynced => log::info!("đồng bộ: xong một chu kỳ"),
-                    Effect::ScheduleRetry {
-                        stage,
-                        attempt,
-                        retry_at,
-                    } => {
-                        log::warn!(
-                            "đồng bộ: bước {stage:?} lỗi lần {attempt}, thử lại lúc {}",
-                            retry_at.0
-                        );
-                    }
-                    Effect::GiveUp { stage, attempts } => {
-                        log::error!(
-                            "đồng bộ: DỪNG sau {attempts} lần lỗi ở bước {stage:?}; cần can thiệp (SyncNow)"
-                        );
+                    Effect::RecordSynced => pulled = true,
+                    Effect::ScheduleRetry { attempt, retry_at } => {
+                        log::warn!("đồng bộ: kéo lỗi lần {attempt}, thử lại lúc {}", retry_at.0);
                     }
                 }
             }
         }
+        pulled
     }
 
     // ---- kéo ----------------------------------------------------------------------------------------
@@ -194,7 +233,9 @@ impl SyncRunner {
                 if applied > 0 {
                     log::info!("đồng bộ: đã áp {applied} thay đổi từ server");
                 }
-                Event::Pulled
+                Event::Pulled {
+                    at: self.ports.clock.now(),
+                }
             }
             Err(error) => {
                 log::warn!("đồng bộ: kéo từ server lỗi: {error}");
@@ -219,40 +260,16 @@ impl SyncRunner {
 
     // ---- đẩy ----------------------------------------------------------------------------------------
 
-    fn push(&self, admin: &SwappableAdmin) -> Event {
-        match self.push_all(admin) {
-            Ok(()) => Event::Applied {
-                at: self.ports.clock.now(),
-            },
-            Err(error) => {
-                log::warn!("đồng bộ: đẩy xuống máy chấm công chưa xong: {error}");
-                Event::ApplyFailed {
-                    at: self.ports.clock.now(),
-                }
-            }
+    fn push(&mut self, admin: &SwappableAdmin) {
+        self.push_requested = false;
+        if let Err(error) = self.push_all(admin) {
+            log::warn!("đồng bộ: đẩy xuống máy chấm công chưa xong: {error}");
         }
     }
 
-    fn push_all(&self, admin: &SwappableAdmin) -> PortResult<()> {
+    fn push_all(&mut self, admin: &SwappableAdmin) -> PortResult<()> {
         let now = self.ports.clock.now();
         let rows = self.ports.repo.pending_sync(now, self.settings.batch)?;
-        if rows.is_empty() {
-            return Ok(());
-        }
-        // Đường quản trị chưa dựng (khởi động, cấu hình trạm vừa kéo về, chưa kịp áp): hoãn, KHÔNG ghi lỗi vào từng dòng.
-        if !admin.is_ready() {
-            return Err(PortError::unavailable(
-                "chưa có đường quản trị máy chấm công",
-            ));
-        }
-
-        let mut by_terminal: BTreeMap<TerminalId, Vec<SyncRow>> = BTreeMap::new();
-        for row in rows {
-            by_terminal
-                .entry(row.key.terminal.clone())
-                .or_default()
-                .push(row);
-        }
 
         // Máy của trụ đã tắt đang được dọn (`retire_task`): không đẩy người xuống nữa; các dòng vẫn `pending` để đẩy đủ nếu trụ bật lại.
         let retiring: HashSet<TerminalId> = self
@@ -264,31 +281,69 @@ impl SyncRunner {
             .filter_map(|setup| setup.terminal.map(|terminal| terminal.id))
             .collect();
 
-        let mut failures = 0;
+        let mut by_terminal: BTreeMap<TerminalId, Vec<SyncRow>> = BTreeMap::new();
+        for row in rows {
+            if !retiring.contains(&row.key.terminal) {
+                by_terminal
+                    .entry(row.key.terminal.clone())
+                    .or_default()
+                    .push(row);
+            }
+        }
+        // Giờ hẹn đã qua mà máy không còn việc thì bỏ, nếu không nó gọi lại việc đẩy ở mọi vòng.
+        self.waits
+            .retain(|terminal, wait| now < wait.retry_at || by_terminal.contains_key(terminal));
+        if by_terminal.is_empty() {
+            return Ok(());
+        }
+        // Đường quản trị chưa dựng (khởi động, cấu hình trạm vừa kéo về, chưa kịp áp): hoãn, KHÔNG ghi lỗi vào từng dòng.
+        if !admin.is_ready() {
+            self.push_requested = true;
+            return Ok(());
+        }
+
         for (terminal, rows) in &by_terminal {
-            if retiring.contains(terminal) {
+            // Máy vừa từ chối tài khoản: chưa gọi lại (tránh làm khóa tài khoản); hẹn đúng lúc hết hạn chờ.
+            if let Some(until) = admin.blocked_until(terminal).filter(|until| now < *until) {
+                self.waits.insert(
+                    terminal.clone(),
+                    TerminalWait {
+                        attempt: 0,
+                        retry_at: until,
+                    },
+                );
                 continue;
             }
-            // Máy vừa từ chối tài khoản: chưa gọi lại (tránh làm khoá tài khoản). Không tính là lỗi của chu kỳ, để các việc
-            // khác (kéo danh mục, máy khác) vẫn chạy; dòng của máy này vẫn `pending`.
-            if admin
-                .blocked_until(terminal)
-                .is_some_and(|until| now < until)
-            {
+            let wait = self.waits.get(terminal).copied();
+            if wait.is_some_and(|wait| now < wait.retry_at) {
                 continue;
             }
-            failures += self.push_terminal(terminal, rows, admin, now);
+            match self.push_terminal(terminal, rows, admin, now) {
+                TerminalOutcome::Reached => {
+                    self.waits.remove(terminal);
+                }
+                TerminalOutcome::Offline => {
+                    let attempt = wait.map_or(0, |wait| wait.attempt).saturating_add(1);
+                    let retry_at =
+                        now.saturating_add(sync_fsm::backoff_delay(&self.settings.policy, attempt));
+                    self.waits
+                        .insert(terminal.clone(), TerminalWait { attempt, retry_at });
+                }
+                TerminalOutcome::Unauthorized => {
+                    self.waits.insert(
+                        terminal.clone(),
+                        TerminalWait {
+                            attempt: 0,
+                            retry_at: now.saturating_add(AUTH_COOLDOWN),
+                        },
+                    );
+                }
+            }
         }
-        if failures == 0 {
-            Ok(())
-        } else {
-            Err(PortError::unavailable(format!(
-                "{failures} lệnh xuống máy chấm công chưa thành công"
-            )))
-        }
+        Ok(())
     }
 
-    /// Đẩy các dòng (mỗi dòng là một người) của một máy. Trả số người lỗi.
+    /// Đẩy các dòng (mỗi dòng là một người) của một máy.
     ///
     /// So dấu vân tay mong muốn (băm từ DB cục bộ) với dấu vân tay đã đẩy: giống thì chỉ đánh dấu xong, không gọi máy; khác (hoặc chưa có)
     /// thì đẩy cả chuỗi lệnh của người đó.
@@ -298,8 +353,7 @@ impl SyncRunner {
         rows: &[SyncRow],
         admin: &SwappableAdmin,
         now: TimeMs,
-    ) -> usize {
-        let mut failures = 0;
+    ) -> TerminalOutcome {
         // Trạng thái mong muốn của từng người và dấu vân tay của nó.
         let mut states: HashMap<PartyId, (TerminalPerson, String)> = HashMap::new();
         let mut desired = Vec::with_capacity(rows.len());
@@ -315,7 +369,6 @@ impl SyncRunner {
                 }
                 Err(error) => {
                     log::error!("đồng bộ: không đọc được người {:?}: {error}", row.key);
-                    failures += 1;
                 }
             }
         }
@@ -338,7 +391,6 @@ impl SyncRunner {
             .map(|push| push.party)
             .collect();
 
-        let mut offline = false;
         for row in rows {
             let Some((person, fingerprint)) = states.get(&row.key.party) else {
                 continue;
@@ -354,28 +406,29 @@ impl SyncRunner {
                 }
                 continue;
             }
-            if offline {
-                continue; // máy đang tắt: các người còn lại giữ nguyên `pending`, vòng sau thử lại
-            }
             match self.push_person(terminal, row, person, fingerprint, admin, now) {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::Unauthorized => {
-                    // Lỗi của cả máy: dừng ngay, hoãn máy này, không tính là lỗi chu kỳ.
+                    // Lỗi của cả máy: dừng ngay, hoãn máy này.
                     admin.block(terminal, now.saturating_add(AUTH_COOLDOWN));
                     log::error!(
                         "đồng bộ: máy {} từ chối tài khoản ({error}); DỪNG đẩy xuống máy này {} phút, các dòng vẫn chờ. Kiểm tra mật khẩu máy trên admin, hoặc máy đang bị khóa tài khoản (đợi hoặc khởi động lại máy), rồi bấm đồng bộ ngay",
                         terminal.as_str(),
                         AUTH_COOLDOWN.0 / 60_000
                     );
-                    offline = true;
+                    return TerminalOutcome::Unauthorized;
                 }
-                Err(error) => {
-                    failures += 1;
-                    offline = matches!(error.kind(), ErrorKind::Unavailable | ErrorKind::Timeout);
+                // Máy đang tắt: các người còn lại giữ nguyên `pending`, đến giờ hẹn thử lại.
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::Unavailable | ErrorKind::Timeout) =>
+                {
+                    return TerminalOutcome::Offline;
                 }
+                // Lỗi riêng của người này (đã ghi vào dòng): đẩy tiếp người khác.
+                Err(_) => {}
             }
         }
-        failures
+        TerminalOutcome::Reached
     }
 
     /// Đưa MỘT người về đúng trạng thái trên máy: dựng cả chuỗi lệnh (`person_steps`), gửi lần lượt, và chỉ khi xong hết mới ghi dấu vân tay.

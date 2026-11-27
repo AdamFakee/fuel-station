@@ -275,9 +275,15 @@ pub fn people() -> Vec<Change> {
 pub struct GatedMaster {
     inner: MockMasterData,
     online: AtomicBool,
+    pulls: AtomicU64,
 }
 
 impl GatedMaster {
+    /// Số lần trạm đã gọi kéo (mỗi trang một lần, kể cả lúc mất mạng).
+    pub fn pulls(&self) -> u64 {
+        self.pulls.load(Ordering::SeqCst)
+    }
+
     pub fn set_online(&self, online: bool) {
         self.online.store(online, Ordering::SeqCst);
     }
@@ -290,6 +296,7 @@ impl GatedMaster {
 
 impl MasterDataSource for GatedMaster {
     fn pull(&self, since: Option<&Cursor>) -> PortResult<PullBatch> {
+        self.pulls.fetch_add(1, Ordering::SeqCst);
         if !self.online.load(Ordering::SeqCst) {
             return Err(PortError::unavailable("chưa có mạng tới server"));
         }
@@ -307,6 +314,8 @@ pub struct FakeDevices {
     pub admin: FakeTerminalAdmin,
     /// Serial cảm biến mà cổng COM \"không mở được\".
     broken: Mutex<std::collections::HashSet<u32>>,
+    /// Số lần dịch vụ thử mở bộ số của từng cảm biến.
+    driver_attempts: Mutex<HashMap<u32, usize>>,
 }
 
 impl FakeDevices {
@@ -320,8 +329,14 @@ impl FakeDevices {
         }
     }
 
+    pub fn driver_attempts(&self, serial: u32) -> usize {
+        let attempts = self.driver_attempts.lock().expect("khóa");
+        attempts.get(&serial).copied().unwrap_or(0)
+    }
+
     pub fn new() -> Self {
         Self {
+            driver_attempts: Mutex::new(HashMap::new()),
             broken: Mutex::new(std::collections::HashSet::new()),
             pumps: Mutex::new(HashMap::new()),
             terminals: Mutex::new(HashMap::new()),
@@ -351,6 +366,12 @@ impl FakeDevices {
 
 impl DeviceFactory for FakeDevices {
     fn pump_driver(&self, sensor: &SensorRecord) -> PortResult<Box<dyn PumpDriver>> {
+        *self
+            .driver_attempts
+            .lock()
+            .expect("khóa")
+            .entry(sensor.serial.0)
+            .or_insert(0) += 1;
         if self.broken.lock().expect("khóa").contains(&sensor.serial.0) {
             return Err(PortError::unavailable(format!(
                 "không mở được cổng {}",
@@ -459,6 +480,7 @@ impl Harness {
         let master = Arc::new(GatedMaster {
             inner: MockMasterData::from_changes(changes, 200),
             online: AtomicBool::new(true),
+            pulls: AtomicU64::new(0),
         });
         let cloud = Arc::new(MockCloudSink::new());
         let devices = Arc::new(FakeDevices::new());

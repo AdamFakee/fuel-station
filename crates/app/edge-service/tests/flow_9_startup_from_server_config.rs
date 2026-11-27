@@ -6,7 +6,7 @@ mod harness;
 use harness::Harness;
 use station_core::PumpId;
 use station_ports::pump_driver::DriverCommand;
-use sync_fsm::{Stage, State};
+use sync_fsm::State;
 
 /// chưa có mạng và chưa lưu gì: không chạy trụ nào, chờ và thử lại theo lùi lịch; có mạng thì dựng đủ 3 trụ, mỗi trụ khóa bộ số lúc khởi động
 #[test]
@@ -17,13 +17,7 @@ fn waits_for_the_server_then_builds_three_pumps_and_locks_each_one() {
     // Chưa có mạng: không có gì để chạy.
     h.step();
     assert!(h.service.running_pumps().is_empty());
-    assert!(matches!(
-        h.service.sync_state(),
-        State::Failed {
-            stage: Stage::Pull,
-            ..
-        }
-    ));
+    assert!(matches!(h.service.sync_state(), State::Failed { .. }));
 
     // Vẫn chưa có mạng, thử lại theo lùi lịch: vẫn chờ, không sập.
     h.advance_secs(10);
@@ -89,6 +83,7 @@ fn a_pump_that_cannot_start_does_not_stop_the_others_and_is_retried() {
     );
 
     h.devices.set_pump_port_broken(1235, false);
+    h.advance_secs(1); // trụ mở lỗi được thử lại mỗi giây
     h.step();
     assert_eq!(
         h.service.running_pumps(),
